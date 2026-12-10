@@ -10,6 +10,9 @@ export interface Problem {
   problemUrl: string
   algorithms: string[]
   contest?: string
+  difficulty?: number | string
+  savedAt?: string
+  completed: boolean
   solutionStatus: 'collected' | 'written'
   sample: boolean
 }
@@ -22,6 +25,11 @@ const indexUrls = new Set([
   '/algo/problems/',
   ...Object.keys(platformNames).map(platform => `/algo/problems/${platform}/`)
 ])
+
+function formatDateLocal(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
 
 export default createContentLoader('algo/problems/**/*.md', {
   transform(pages): Problem[] {
@@ -48,6 +56,9 @@ export default createContentLoader('algo/problems/**/*.md', {
         problem_url,
         algorithms: tags,
         contest,
+        difficulty,
+        saved_at,
+        completed,
         solution_status,
         sample
       } = frontmatter
@@ -67,6 +78,33 @@ export default createContentLoader('algo/problems/**/*.md', {
         fail('algorithms 必须是共享词表中的算法 ID 列表，待标注请填写 []')
       }
       if (new Set(tags).size !== tags.length) fail('algorithms 中有重复的算法 ID')
+
+      let parsedDifficulty: number | string | undefined
+      if (difficulty !== undefined && difficulty !== null && difficulty !== '') {
+        if (typeof difficulty === 'number' && Number.isFinite(difficulty) && difficulty >= 0) {
+          parsedDifficulty = Math.round(difficulty)
+        } else if (typeof difficulty === 'string' && difficulty.trim()) {
+          const trimmed = difficulty.trim()
+          parsedDifficulty = /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed
+        } else {
+          fail('difficulty 必须是非负数字或非空字符串')
+        }
+      }
+
+      let parsedSavedAt: string | undefined
+      if (saved_at !== undefined && saved_at !== null && saved_at !== '') {
+        if (saved_at instanceof Date && !Number.isNaN(saved_at.getTime())) {
+          parsedSavedAt = formatDateLocal(saved_at)
+        } else if (typeof saved_at === 'string' && saved_at.trim()) {
+          parsedSavedAt = saved_at.trim()
+        } else {
+          fail('saved_at 必须是非空字符串或日期')
+        }
+      }
+
+      if (completed !== undefined && typeof completed !== 'boolean') {
+        fail('completed 必须是布尔值')
+      }
       if (solution_status !== 'collected' && solution_status !== 'written') {
         fail('solution_status 必须是 collected 或 written')
       }
@@ -87,6 +125,9 @@ export default createContentLoader('algo/problems/**/*.md', {
         problemUrl: originalUrl,
         algorithms: tags,
         contest: contest === undefined ? undefined : requiredText('contest', contest),
+        difficulty: parsedDifficulty,
+        savedAt: parsedSavedAt,
+        completed: completed === true,
         solutionStatus: solution_status,
         sample: sample === true
       })

@@ -1,8 +1,16 @@
 import { useData, type PageData, type Theme } from 'vitepress'
 import DefaultTheme, { type DefaultTheme as ThemeConfig } from 'vitepress/theme'
 import { computed, h, onMounted, ref } from 'vue'
+import ProblemAsideControls from '../components/ProblemAsideControls.vue'
 import SidebarLinks from './SidebarLinks.vue'
 import './style.css'
+
+const problemListPaths = new Set([
+  '/algo/problems/',
+  '/algo/problems/atcoder/',
+  '/algo/problems/codeforces/',
+  '/algo/problems/leetcode/'
+])
 
 type SidebarItem = ThemeConfig.SidebarItem
 type Heading = PageData['headers'][number]
@@ -51,13 +59,16 @@ export default {
         }
       })
 
+      const isProblemListPage = computed(() => problemListPaths.has(currentPath.value))
+
       return () => h(DefaultTheme.Layout, null, {
         'sidebar-nav-before': () => h(SidebarLinks, {
           class: 'route-sidebar',
           items: sidebar.value,
           currentPath: currentPath.value,
           currentHash: currentHash.value
-        })
+        }),
+        'aside-top': () => (isProblemListPage.value ? h(ProblemAsideControls) : null)
       })
     }
   }

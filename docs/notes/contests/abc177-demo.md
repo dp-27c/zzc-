@@ -10,6 +10,6 @@ title: AtCoder ABC177 VP 复盘示例
 
 | 题目 | 补题目标 |
 | --- | --- |
-| [ABC177 D — Friends](../../algo/problems/atcoder/abc177-d.md) | 推导朋友关系为什么形成连通分量，并检查合并后的分量大小 |
+| [ABC177 D — Friends](https://atcoder.jp/contests/abc177/tasks/abc177_d) | 推导朋友关系为什么形成连通分量，并检查合并后的分量大小 |
 
 [打开比赛题目列表](https://atcoder.jp/contests/abc177/tasks)

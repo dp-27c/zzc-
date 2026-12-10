@@ -2,7 +2,7 @@
   {
     "id": "dsu",
     "name": "并查集",
-    "aliases": ["DSU", "Union Find", "Disjoint Set Union"]
+    "aliases": ["dsu", "DSU", "Union Find", "Disjoint Set Union"]
   },
   {
     "id": "linear-dp",
@@ -12,6 +12,251 @@
   {
     "id": "prefix-sum",
     "name": "前缀和",
-    "aliases": ["Prefix Sum", "Prefix Sums"]
+    "aliases": ["prefix-sum", "Prefix Sum", "Prefix Sums"]
+  },
+  {
+    "id": "dp",
+    "name": "动态规划",
+    "aliases": ["dp", "DP", "Dynamic Programming", "dynamic-programming"]
+  },
+  {
+    "id": "greedy",
+    "name": "贪心",
+    "aliases": ["greedy", "Greedy"]
+  },
+  {
+    "id": "math",
+    "name": "数学",
+    "aliases": ["math", "Math", "Mathematics"]
+  },
+  {
+    "id": "implementation",
+    "name": "模拟与实现",
+    "aliases": ["implementation", "Implementation", "Simulation", "simulation", "模拟"]
+  },
+  {
+    "id": "constructive",
+    "name": "构造",
+    "aliases": ["constructive algorithms", "Constructive", "constructive", "构造题"]
+  },
+  {
+    "id": "brute-force",
+    "name": "暴力枚举",
+    "aliases": ["brute force", "Brute Force", "Enumeration", "enumeration", "枚举"]
+  },
+  {
+    "id": "binary-search",
+    "name": "二分查找",
+    "aliases": ["binary search", "Binary Search", "binary-search", "二分"]
+  },
+  {
+    "id": "data-structures",
+    "name": "数据结构",
+    "aliases": ["data structures", "Data Structures"]
+  },
+  {
+    "id": "graphs",
+    "name": "图论",
+    "aliases": ["graphs", "Graphs", "Graph", "graph"]
+  },
+  {
+    "id": "trees",
+    "name": "树",
+    "aliases": ["trees", "Trees", "Tree", "tree"]
+  },
+  {
+    "id": "dfs-and-similar",
+    "name": "DFS / 搜索",
+    "aliases": ["dfs and similar", "DFS", "Depth-First Search", "depth-first-search", "深搜", "搜索"]
+  },
+  {
+    "id": "bfs",
+    "name": "BFS / 广搜",
+    "aliases": ["bfs", "BFS", "Breadth-First Search", "breadth-first-search", "广搜"]
+  },
+  {
+    "id": "sortings",
+    "name": "排序",
+    "aliases": ["sortings", "Sorting", "Sort", "sorting"]
+  },
+  {
+    "id": "number-theory",
+    "name": "数论",
+    "aliases": ["number theory", "Number Theory", "number-theory"]
+  },
+  {
+    "id": "combinatorics",
+    "name": "组合数学",
+    "aliases": ["combinatorics", "Combinatorics"]
+  },
+  {
+    "id": "strings",
+    "name": "字符串",
+    "aliases": ["strings", "Strings", "String", "string"]
+  },
+  {
+    "id": "two-pointers",
+    "name": "双指针",
+    "aliases": ["two pointers", "Two Pointers", "two-pointers"]
+  },
+  {
+    "id": "sliding-window",
+    "name": "滑动窗口",
+    "aliases": ["sliding window", "Sliding Window", "sliding-window"]
+  },
+  {
+    "id": "bitmasks",
+    "name": "位运算 / 状压",
+    "aliases": ["bitmasks", "Bitmask", "Bit Manipulation", "bit-manipulation", "bitmask", "位运算", "状压"]
+  },
+  {
+    "id": "shortest-paths",
+    "name": "最短路",
+    "aliases": ["shortest paths", "Shortest Paths", "shortest-path", "Dijkstra", "SPFA"]
+  },
+  {
+    "id": "divide-and-conquer",
+    "name": "分治",
+    "aliases": ["divide and conquer", "Divide and Conquer", "divide-and-conquer"]
+  },
+  {
+    "id": "geometry",
+    "name": "计算几何",
+    "aliases": ["geometry", "Geometry"]
+  },
+  {
+    "id": "games",
+    "name": "博弈论",
+    "aliases": ["games", "Game Theory", "game-theory", "博弈"]
+  },
+  {
+    "id": "probabilities",
+    "name": "概率与期望",
+    "aliases": ["probabilities", "Probability", "probability-and-statistics", "概率", "期望"]
+  },
+  {
+    "id": "hashing",
+    "name": "哈希",
+    "aliases": ["hashing", "Hash", "Hash Table", "hash-table", "rolling-hash", "哈希表"]
+  },
+  {
+    "id": "flows",
+    "name": "网络流",
+    "aliases": ["flows", "Network Flow", "Max Flow"]
+  },
+  {
+    "id": "interactive",
+    "name": "交互题",
+    "aliases": ["interactive", "Interactive"]
+  },
+  {
+    "id": "matrices",
+    "name": "矩阵",
+    "aliases": ["matrices", "Matrix", "matrix", "矩阵快速幂"]
+  },
+  {
+    "id": "fft",
+    "name": "多项式 / FFT",
+    "aliases": ["fft", "FFT", "NTT", "Polynomial"]
+  },
+  {
+    "id": "graph-matchings",
+    "name": "二分图匹配",
+    "aliases": ["graph matchings", "Graph Matchings", "Bipartite Matching"]
+  },
+  {
+    "id": "string-suffix-structures",
+    "name": "后缀结构",
+    "aliases": ["string suffix structures", "Suffix Array", "SAM", "SA"]
+  },
+  {
+    "id": "ternary-search",
+    "name": "三分查找",
+    "aliases": ["ternary search", "Ternary Search", "三分"]
+  },
+  {
+    "id": "meet-in-the-middle",
+    "name": "折半搜索",
+    "aliases": ["meet-in-the-middle", "Meet in the Middle"]
+  },
+  {
+    "id": "2-sat",
+    "name": "2-SAT",
+    "aliases": ["2-sat", "2-SAT"]
+  },
+  {
+    "id": "crt",
+    "name": "中国剩余定理",
+    "aliases": ["chinese remainder theorem", "CRT"]
+  },
+  {
+    "id": "expression-parsing",
+    "name": "表达式解析",
+    "aliases": ["expression parsing", "Expression Parsing"]
+  },
+  {
+    "id": "schedules",
+    "name": "调度",
+    "aliases": ["schedules", "Scheduling"]
+  },
+  {
+    "id": "communication",
+    "name": "通信题",
+    "aliases": ["communication", "Communication"]
+  },
+  {
+    "id": "special",
+    "name": "特殊题",
+    "aliases": ["*special", "Special"]
+  },
+  {
+    "id": "segment-tree",
+    "name": "线段树",
+    "aliases": ["segment tree", "Segment Tree", "segment-tree"]
+  },
+  {
+    "id": "fenwick-tree",
+    "name": "树状数组",
+    "aliases": ["fenwick tree", "Binary Indexed Tree", "binary-indexed-tree", "BIT"]
+  },
+  {
+    "id": "monotonic-stack",
+    "name": "单调栈 / 队列",
+    "aliases": ["monotonic stack", "Monotonic Stack", "monotonic-stack", "monotonic-queue", "Monotonic Queue", "单调队列"]
+  },
+  {
+    "id": "heap",
+    "name": "堆 / 优先队列",
+    "aliases": ["heap", "Heap", "Priority Queue", "heap-priority-queue", "优先队列"]
+  },
+  {
+    "id": "trie",
+    "name": "字典树",
+    "aliases": ["trie", "Trie"]
+  },
+  {
+    "id": "backtracking",
+    "name": "回溯",
+    "aliases": ["backtracking", "Backtracking"]
+  },
+  {
+    "id": "topological-sort",
+    "name": "拓扑排序",
+    "aliases": ["topological sort", "Topological Sort", "topological-sort"]
+  },
+  {
+    "id": "mst",
+    "name": "最小生成树",
+    "aliases": ["minimum spanning tree", "Minimum Spanning Tree", "minimum-spanning-tree", "MST", "Kruskal", "Prim"]
+  },
+  {
+    "id": "lca",
+    "name": "最近公共祖先",
+    "aliases": ["lca", "LCA", "Lowest Common Ancestor"]
+  },
+  {
+    "id": "difference-array",
+    "name": "差分",
+    "aliases": ["difference array", "Difference Array"]
   }
 ]

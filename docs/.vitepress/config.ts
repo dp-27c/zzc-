@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitepress'
 import { algorithmLearningSidebar } from './algorithm-learning'
+import { problemSaverPlugin } from './problem-saver-plugin'
 import { topicSidebar } from './topic-navigation'
 
 export default defineConfig({
@@ -7,6 +8,9 @@ export default defineConfig({
   title: 'zzc 的笔记',
   description: '算法笔记、C++ 模板、题库与生活记录',
   base: '/zzc-/',
+  vite: {
+    plugins: [problemSaverPlugin()]
+  },
   markdown: { math: true, headers: { level: [2, 3, 4, 5] } },
   lastUpdated: true,
   themeConfig: {
