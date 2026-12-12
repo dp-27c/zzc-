@@ -2,6 +2,7 @@ import { useData, type PageData, type Theme } from 'vitepress'
 import DefaultTheme, { type DefaultTheme as ThemeConfig } from 'vitepress/theme'
 import { computed, h, onMounted, ref } from 'vue'
 import ProblemAsideControls from '../components/ProblemAsideControls.vue'
+import ProblemSolutionPanel from '../components/ProblemSolutionPanel.vue'
 import SidebarLinks from './SidebarLinks.vue'
 import './style.css'
 
@@ -60,6 +61,11 @@ export default {
       })
 
       const isProblemListPage = computed(() => problemListPaths.has(currentPath.value))
+      const isProblemDetailPage = computed(() =>
+        currentPath.value.startsWith('/algo/problems/') &&
+        !problemListPaths.has(currentPath.value) &&
+        Boolean(page.value.frontmatter?.problem_id)
+      )
 
       return () => h(DefaultTheme.Layout, null, {
         'sidebar-nav-before': () => h(SidebarLinks, {
@@ -68,7 +74,8 @@ export default {
           currentPath: currentPath.value,
           currentHash: currentHash.value
         }),
-        'aside-top': () => (isProblemListPage.value ? h(ProblemAsideControls) : null)
+        'aside-top': () => (isProblemListPage.value ? h(ProblemAsideControls) : null),
+        'doc-footer-before': () => (isProblemDetailPage.value ? h(ProblemSolutionPanel) : null)
       })
     }
   }
