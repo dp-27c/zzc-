@@ -1,0 +1,109 @@
+{
+  "updatedAt": "2026-12",
+  "pdfFileName": "你的姓名-简历.pdf",
+  "profile": {
+    "name": "你的姓名",
+    "alias": "zzc",
+    "headline": "计算机科学与技术 · C++ / 后端开发与算法方向",
+    "statusBadge": "寻求 2027 暑期实习 / 校招",
+    "location": "中国 · 城市",
+    "email": "your-email@example.com",
+    "phone": "138-0000-0000（本地私有文件可填完整联系方式，不上传 GitHub）",
+    "wechat": "your_wechat_id",
+    "links": [
+      { "label": "GitHub", "url": "https://github.com/dp-27c" },
+      { "label": "算法库", "url": "/algo/", "internal": true },
+      { "label": "学习笔记", "url": "/notes/", "internal": true }
+    ],
+    "summary": "用 2–3 句话概括你的核心技术方向、算法/工程背景与代表性成果。"
+  },
+  "education": [
+    {
+      "school": "XX 大学",
+      "degree": "本科",
+      "major": "计算机科学与技术",
+      "period": "2023.09 – 2027.06",
+      "location": "城市",
+      "gpa": "GPA 3.85 / 4.0（专业前 10%）",
+      "highlights": [
+        "核心课程：数据结构与算法、操作系统、计算机网络、数据库系统、编译原理",
+        "奖学金与荣誉：校级一等奖学金（2024、2025）"
+      ]
+    }
+  ],
+  "experience": [
+    {
+      "organization": "XX 科技公司 · 基础架构部",
+      "role": "后端开发实习生（C++ / Go）",
+      "period": "2026.06 – 2026.09",
+      "location": "城市",
+      "tags": ["C++20", "Linux", "Redis", "gRPC"],
+      "highlights": [
+        "【动作 + 技术方案 + 量化结果】重构核心检索缓存路径，P99 延迟从 42ms 降至 14ms。",
+        "设计并上线异步批处理任务调度器，峰值吞吐提升 2.3x，资源占用降低 30%。"
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "name": "个人算法知识库与题目筛选系统",
+      "role": "独立设计与开发",
+      "period": "2025.06 – 至今",
+      "summary": "面向日常刷题与竞赛复盘的静态知识库，整合专题笔记、A–E 级 C++ 模板与多平台题库筛选。",
+      "tags": ["VitePress", "Vue 3", "TypeScript", "C++"],
+      "links": [
+        { "label": "GitHub", "url": "https://github.com/dp-27c/zzc-" },
+        { "label": "在线题库", "url": "/algo/problems/", "internal": true }
+      ],
+      "highlights": [
+        "打通 Codeforces、AtCoder、LeetCode 元数据解析与本地一键收录工作流，沉淀结构化题单与模板。",
+        "设计独立后端鉴权 + AES-256-GCM 加密打包方案，实现私有简历在线受控访问与完整 PDF 下载。"
+      ],
+      "webDetails": [
+        "网页版独有补充：这里可以写一页纸 PDF 放不下的架构权衡、踩坑复盘或性能压测数据。"
+      ]
+    }
+  ],
+  "contests": {
+    "ratings": [
+      { "platform": "Codeforces", "handle": "your_handle", "rating": "1900+ (Candidate Master)", "url": "https://codeforces.com/" },
+      { "platform": "AtCoder", "handle": "your_handle", "rating": "1600+ (Blue)", "url": "https://atcoder.jp/" }
+    ],
+    "awards": [
+      {
+        "title": "ICPC 区域赛",
+        "result": "银牌 / 金牌",
+        "date": "2025.11",
+        "note": "队内负责数论、组合数学与数据结构题"
+      },
+      {
+        "title": "CCPC 中国大学生程序设计竞赛",
+        "result": "银牌",
+        "date": "2025.10"
+      }
+    ],
+    "siteLinks": [
+      { "label": "查看 C++ 模板库", "url": "/algo/templates/", "internal": true },
+      { "label": "查看数学与字符串笔记", "url": "/notes/algorithm/", "internal": true },
+      { "label": "查看 VP 复盘记录", "url": "/notes/contests/", "internal": true }
+    ]
+  },
+  "skills": [
+    {
+      "category": "编程语言",
+      "items": ["C++ (熟练，C++17/20)", "Python", "TypeScript", "Go (了解)"]
+    },
+    {
+      "category": "算法与基础",
+      "items": ["数据结构与图论", "组合数学与数论", "字符串算法", "操作系统 / 计算机网络"]
+    },
+    {
+      "category": "工程与工具",
+      "items": ["Linux / Shell", "Git / GitHub Actions", "Docker", "MySQL / Redis", "Vue 3 / Vite"]
+    }
+  ],
+  "honors": [
+    { "title": "国家励志奖学金 / 校级一等奖学金", "issuer": "XX 大学", "date": "2025.10" },
+    { "title": "校程序设计竞赛一等奖", "issuer": "XX 大学", "date": "2024.12" }
+  ]
+}

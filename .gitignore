@@ -1,3 +1,12 @@
 node_modules/
 docs/.vitepress/cache/
 docs/.vitepress/dist/
+
+# Local private resume content, encrypted vault & backend secrets (never commit to GitHub)
+docs/resume/private/
+resume-server/.env
+resume-server/.dev.vars
+resume-server/data/
+resume-server/cloudflare-worker/.dev.vars
+resume-server/cloudflare-worker/wrangler.toml
+

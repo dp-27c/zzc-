@@ -1,3 +1,13 @@
-# 简历
+---
+title: 简历
+aside: false
+prev: false
+next: false
+lastUpdated: false
+---
 
-简历预留页。
+<script setup>
+import ResumeGate from '../.vitepress/components/ResumeGate.vue'
+</script>
+
+<ResumeGate />
