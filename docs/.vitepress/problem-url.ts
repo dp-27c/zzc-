@@ -274,6 +274,11 @@ export function yamlQuote(value: string): string {
   return `'${sanitized.replace(/'/g, "''")}'`
 }
 
+export function yamlQuoteMultiline(value: string): string {
+  const normalized = value.replace(/\r\n/g, '\n').trim()
+  return JSON.stringify(normalized)
+}
+
 export function buildProblemFrontmatterLines(input: ProblemMarkdownInput): string[] {
   const lines: string[] = [
     `title: ${yamlQuote(input.title)}`,
@@ -307,6 +312,10 @@ export function buildProblemFrontmatterLines(input: ProblemMarkdownInput): strin
 
   if (input.savedAt && input.savedAt.trim()) {
     lines.push(`saved_at: ${yamlQuote(input.savedAt)}`)
+  }
+
+  if (input.note && input.note.trim()) {
+    lines.push(`note: ${yamlQuoteMultiline(input.note)}`)
   }
 
   if (input.completed === true) {

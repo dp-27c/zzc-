@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, onMounted, ref, watch, watchEffect } from 'vue'
 import { withBase } from 'vitepress'
 import { platformNames, type Platform } from '../problem-platforms'
 import { sampleNotice } from '../problem-sample'
@@ -44,6 +44,7 @@ interface SaveSuccessInfo {
 
 const STORAGE_KEY = 'zzc_saved_problems_v1'
 const COMPLETED_STORAGE_KEY = 'zzc_problem_completed_v1'
+const NOTES_STORAGE_KEY = 'zzc_problem_notes_v1'
 const props = defineProps<{ initialPlatform?: Platform }>()
 
 // Filter & sort state
@@ -62,12 +63,19 @@ const sessionSavedProblems = ref<LocalCachedProblem[]>([])
 const sessionDeletedKeys = ref<string[]>([])
 const browserCachedProblems = ref<LocalCachedProblem[]>([])
 
-// Quick delete & completion toggle state
+// Quick delete, completion toggle & expandable note state
 const confirmDeleteKey = ref<string | null>(null)
 const deletingKey = ref<string | null>(null)
 const deleteFeedback = ref<{ type: 'success' | 'error'; message: string } | null>(null)
 const sessionCompletedOverrides = ref<Record<string, boolean>>({})
 const togglingKey = ref<string | null>(null)
+const sessionNoteOverrides = ref<Record<string, string>>({})
+const expandedNoteKeys = ref<string[]>([])
+const editingNoteKey = ref<string | null>(null)
+const editingNoteDraft = ref('')
+const savingNoteKey = ref<string | null>(null)
+const noteError = ref<Record<string, string>>({})
+const noteSavedNoticeKey = ref<string | null>(null)
 
 // Saver state
 const localFsMode = ref(import.meta.env.DEV)
@@ -155,6 +163,30 @@ function persistBrowserCompletedMap() {
   }
 }
 
+function loadBrowserNotesMap() {
+  try {
+    const raw = window.localStorage.getItem(NOTES_STORAGE_KEY)
+    if (!raw) return
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      sessionNoteOverrides.value = { ...parsed }
+    }
+  } catch {
+    // Ignore parse errors
+  }
+}
+
+function persistBrowserNotesMap() {
+  try {
+    window.localStorage.setItem(
+      NOTES_STORAGE_KEY,
+      JSON.stringify(sessionNoteOverrides.value)
+    )
+  } catch {
+    // Ignore quota errors
+  }
+}
+
 onMounted(async () => {
   initProblemViewPrefs()
   loadBrowserCache()
@@ -171,35 +203,41 @@ onMounted(async () => {
   }
   if (!localFsMode.value) {
     loadBrowserCompletedMap()
+    loadBrowserNotesMap()
   }
 })
 
 const allProblems = computed<LocalCachedProblem[]>(() => {
   const deleted = new Set(sessionDeletedKeys.value)
   const completedOverrides = sessionCompletedOverrides.value
+  const noteOverrides = sessionNoteOverrides.value
   const map = new Map<string, LocalCachedProblem>()
-  const withCompletion = (p: LocalCachedProblem): LocalCachedProblem => {
+  const withOverrides = (p: LocalCachedProblem): LocalCachedProblem => {
     const key = problemKey(p)
     const completed = Object.hasOwn(completedOverrides, key)
       ? completedOverrides[key]
       : Boolean(p.completed)
-    return completed === p.completed ? p : { ...p, completed }
+    const note = Object.hasOwn(noteOverrides, key)
+      ? noteOverrides[key] || undefined
+      : p.note
+    if (completed === p.completed && note === p.note) return p
+    return { ...p, completed, note }
   }
 
   for (const p of builtProblemsRef.value) {
     const key = problemKey(p)
-    if (!deleted.has(key)) map.set(key, withCompletion(p))
+    if (!deleted.has(key)) map.set(key, withOverrides(p))
   }
   for (const p of browserCachedProblems.value) {
     const key = problemKey(p)
     if (!deleted.has(key) && !map.has(key)) {
-      map.set(key, withCompletion({ ...p, localOnly: true }))
+      map.set(key, withOverrides({ ...p, localOnly: true }))
     }
   }
   // Session-saved local-fs items take priority until HMR refreshes builtProblemsRef
   for (const p of sessionSavedProblems.value) {
     const key = problemKey(p)
-    if (!deleted.has(key)) map.set(key, withCompletion(p))
+    if (!deleted.has(key)) map.set(key, withOverrides(p))
   }
   return Array.from(map.values())
 })
@@ -222,6 +260,8 @@ watchEffect(() => {
 const showDeleteColumn = computed(
   () => localFsMode.value || browserCachedProblems.value.length > 0
 )
+
+const tableColumnCount = computed(() => (showDeleteColumn.value ? 8 : 7))
 
 const usedAlgorithmIds = computed(() => {
   const used = new Set<string>()
@@ -626,6 +666,7 @@ async function commitSave(overwrite: boolean) {
         contest: draft.value.contest?.trim() || undefined,
         difficulty: parsedDifficulty,
         savedAt,
+        note: draftNote.value.trim() || undefined,
         completed: false,
         solutionStatus: 'collected',
         sample: false,
@@ -667,6 +708,8 @@ function downloadMarkdown(problem: LocalCachedProblem) {
       difficulty: problem.difficulty,
       algorithms: problem.algorithms,
       savedAt: problem.savedAt,
+      note: problem.note,
+      completed: problem.completed,
       solutionStatus: problem.solutionStatus
     })
   const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' })
@@ -810,6 +853,124 @@ async function toggleCompleted(problem: LocalCachedProblem) {
     }
   } finally {
     togglingKey.value = null
+  }
+}
+
+function isNoteExpanded(problem: LocalCachedProblem): boolean {
+  return expandedNoteKeys.value.includes(problemKey(problem))
+}
+
+function toggleNoteExpanded(problem: LocalCachedProblem) {
+  const key = problemKey(problem)
+  if (expandedNoteKeys.value.includes(key)) {
+    expandedNoteKeys.value = expandedNoteKeys.value.filter(k => k !== key)
+    if (editingNoteKey.value === key) {
+      cancelEditNote()
+    }
+  } else {
+    expandedNoteKeys.value = [...expandedNoteKeys.value, key]
+  }
+}
+
+async function startEditNote(problem: LocalCachedProblem) {
+  const key = problemKey(problem)
+  if (!expandedNoteKeys.value.includes(key)) {
+    expandedNoteKeys.value = [...expandedNoteKeys.value, key]
+  }
+  editingNoteKey.value = key
+  editingNoteDraft.value = problem.note ?? ''
+  noteError.value = { ...noteError.value, [key]: '' }
+  noteSavedNoticeKey.value = null
+  await nextTick()
+  const el = document.querySelector<HTMLTextAreaElement>(`textarea[data-note-key="${CSS.escape(key)}"]`)
+  if (el) {
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+  }
+}
+
+function cancelEditNote() {
+  if (editingNoteKey.value) {
+    noteError.value = { ...noteError.value, [editingNoteKey.value]: '' }
+  }
+  editingNoteKey.value = null
+  editingNoteDraft.value = ''
+}
+
+async function saveNote(problem: LocalCachedProblem) {
+  const key = problemKey(problem)
+  if (savingNoteKey.value === key) return
+
+  const normalized = editingNoteDraft.value.replace(/\r\n/g, '\n').trim()
+  noteError.value = { ...noteError.value, [key]: '' }
+
+  if (problem.localOnly || !localFsMode.value) {
+    sessionNoteOverrides.value = {
+      ...sessionNoteOverrides.value,
+      [key]: normalized
+    }
+    if (problem.localOnly) {
+      browserCachedProblems.value = browserCachedProblems.value.map(item =>
+        problemKey(item) === key
+          ? {
+              ...item,
+              note: normalized || undefined,
+              markdown: buildProblemMarkdown({
+                title: item.title,
+                platform: item.platform,
+                problemId: item.problemId,
+                problemUrl: item.problemUrl,
+                contest: item.contest,
+                difficulty: item.difficulty,
+                algorithms: item.algorithms,
+                savedAt: item.savedAt,
+                note: normalized || undefined,
+                completed: item.completed,
+                solutionStatus: item.solutionStatus
+              })
+            }
+          : item
+      )
+      persistBrowserCache()
+    } else {
+      persistBrowserNotesMap()
+    }
+    editingNoteKey.value = null
+    editingNoteDraft.value = ''
+    noteSavedNoticeKey.value = key
+    return
+  }
+
+  savingNoteKey.value = key
+  try {
+    const res = await fetch(apiUrl('update-note'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        platform: problem.platform,
+        problemId: problem.problemId,
+        note: normalized
+      })
+    })
+    const data = (await res.json()) as { ok?: boolean; note?: string; error?: string }
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || '保存备注失败。')
+    }
+
+    sessionNoteOverrides.value = {
+      ...sessionNoteOverrides.value,
+      [key]: data.note ?? normalized
+    }
+    editingNoteKey.value = null
+    editingNoteDraft.value = ''
+    noteSavedNoticeKey.value = key
+  } catch (err) {
+    noteError.value = {
+      ...noteError.value,
+      [key]: err instanceof Error ? err.message : '保存备注失败。'
+    }
+  } finally {
+    savingNoteKey.value = null
   }
 }
 
@@ -1186,129 +1347,219 @@ function problemHref(problem: LocalCachedProblem): string {
           </tr>
         </thead>
         <tbody>
-          <tr
+          <template
             v-for="problem in results"
             :key="`${problem.platform}-${problem.problemId}`"
-            :class="{ 'row-completed': problem.completed }"
           >
-            <td class="title-cell">
-              <a
-                :href="problemHref(problem)"
-                :target="problem.localOnly ? '_blank' : undefined"
-                :rel="problem.localOnly ? 'noopener noreferrer' : undefined"
-              >
-                {{ problem.title }}
-              </a>
-              <SampleBadge v-if="problem.sample" class="problem-title-badge" />
-              <span v-if="problem.localOnly" class="local-only-badge">浏览器暂存</span>
-              <span class="problem-id">{{ problem.problemId }}</span>
-            </td>
-            <td class="platform-cell">
-              {{ platformNames[problem.platform] }}
-              <small v-if="problem.contest">{{ problem.contest }}</small>
-            </td>
-            <td class="diff-cell">
-              <span
-                v-if="problem.difficulty !== undefined && problem.difficulty !== ''"
-                class="diff-badge"
-                :class="difficultyTierClass(problem.platform, problem.difficulty)"
-              >
-                {{ formatDifficultyLabel(problem.platform, problem.difficulty) }}
-              </span>
-              <span v-else class="muted-text">—</span>
-            </td>
-            <td class="tags-cell">
-              <template v-if="!problem.completed && hideUnsolvedTags">
-                <span
-                  class="tag-hidden-badge"
-                  title="标记「已完成」后自动显示算法标签，或在右侧栏关闭隐藏"
+            <tr :class="{ 'row-completed': problem.completed, 'row-note-open': isNoteExpanded(problem) }">
+              <td class="title-cell">
+                <a
+                  :href="problemHref(problem)"
+                  :target="problem.localOnly ? '_blank' : undefined"
+                  :rel="problem.localOnly ? 'noopener noreferrer' : undefined"
                 >
-                  已隐藏
-                </span>
-              </template>
-              <div v-else-if="problem.algorithms.length" class="table-tags">
-                <span v-for="id in problem.algorithms" :key="id" class="table-tag">
-                  {{ algorithmNames.get(id) ?? id }}
-                </span>
-              </div>
-              <span v-else class="muted-text">待标注</span>
-            </td>
-            <td class="saved-at-cell" :title="problem.savedAt || undefined">
-              <template v-if="problem.savedAt">
-                <span class="saved-date">{{ splitSavedAt(problem.savedAt).date }}</span>
-                <small v-if="splitSavedAt(problem.savedAt).time" class="saved-time">
-                  {{ splitSavedAt(problem.savedAt).time }}
-                </small>
-              </template>
-              <span v-else class="muted-text">—</span>
-            </td>
-            <td class="status-cell">
-              <button
-                type="button"
-                class="complete-btn"
-                :class="{ 'is-done': problem.completed }"
-                :disabled="togglingKey === problemKey(problem)"
-                :title="problem.completed ? '点击取消已完成标记' : '点击标记为已完成以显示算法标签'"
-                @click="toggleCompleted(problem)"
-              >
-                {{ problem.completed ? '✓ 已完成' : '○ 未完成' }}
-              </button>
-              <small v-if="problem.solutionStatus === 'written'" class="written-hint">
-                {{ statusNames.written }}
-              </small>
-            </td>
-            <td class="action-cell">
-              <a
-                :href="problem.problemUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                :aria-label="`${problem.title}的原题`"
-              >
-                原题
-              </a>
-              <button
-                v-if="problem.localOnly"
-                type="button"
-                class="mini-action-btn"
-                title="下载 Markdown"
-                @click="downloadMarkdown(problem)"
-              >
-                导出
-              </button>
-            </td>
-            <td v-if="showDeleteColumn" class="delete-cell">
-              <template v-if="localFsMode || problem.localOnly">
-                <div v-if="confirmDeleteKey === problemKey(problem)" class="delete-confirm-group">
-                  <button
-                    type="button"
-                    class="delete-btn delete-btn-confirm"
-                    :disabled="deletingKey === problemKey(problem)"
-                    @click="confirmDelete(problem)"
-                  >
-                    {{ deletingKey === problemKey(problem) ? '…' : '确认' }}
-                  </button>
-                  <button
-                    type="button"
-                    class="delete-btn delete-btn-cancel"
-                    :disabled="deletingKey === problemKey(problem)"
-                    @click="cancelDelete"
-                  >
-                    取消
-                  </button>
-                </div>
+                  {{ problem.title }}
+                </a>
+                <SampleBadge v-if="problem.sample" class="problem-title-badge" />
+                <span v-if="problem.localOnly" class="local-only-badge">浏览器暂存</span>
+                <span class="problem-id">{{ problem.problemId }}</span>
                 <button
-                  v-else
                   type="button"
-                  class="delete-btn"
-                  :aria-label="`删除 ${problem.title}`"
-                  @click="requestDelete(problem)"
+                  class="note-toggle-btn"
+                  :class="{ 'is-open': isNoteExpanded(problem), 'has-note': Boolean(problem.note) }"
+                  :aria-expanded="isNoteExpanded(problem)"
+                  :aria-label="isNoteExpanded(problem) ? `收起 ${problem.title} 的备注` : `展开 ${problem.title} 的备注`"
+                  :title="isNoteExpanded(problem) ? '收起备注' : '展开备注'"
+                  @click="toggleNoteExpanded(problem)"
                 >
-                  删除
+                  <svg class="note-chevron" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+                    <path
+                      d="M2.25 4.25 6 8l3.75-3.75"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                  <span>备注</span>
+                  <span v-if="problem.note" class="note-dot" aria-hidden="true" />
                 </button>
-              </template>
-              <span v-else class="muted-text">—</span>
-            </td>
-          </tr>
+              </td>
+              <td class="platform-cell">
+                {{ platformNames[problem.platform] }}
+                <small v-if="problem.contest">{{ problem.contest }}</small>
+              </td>
+              <td class="diff-cell">
+                <span
+                  v-if="problem.difficulty !== undefined && problem.difficulty !== ''"
+                  class="diff-badge"
+                  :class="difficultyTierClass(problem.platform, problem.difficulty)"
+                >
+                  {{ formatDifficultyLabel(problem.platform, problem.difficulty) }}
+                </span>
+                <span v-else class="muted-text">—</span>
+              </td>
+              <td class="tags-cell">
+                <template v-if="!problem.completed && hideUnsolvedTags">
+                  <span
+                    class="tag-hidden-badge"
+                    title="标记「已完成」后自动显示算法标签，或在右侧栏关闭隐藏"
+                  >
+                    已隐藏
+                  </span>
+                </template>
+                <div v-else-if="problem.algorithms.length" class="table-tags">
+                  <span v-for="id in problem.algorithms" :key="id" class="table-tag">
+                    {{ algorithmNames.get(id) ?? id }}
+                  </span>
+                </div>
+                <span v-else class="muted-text">待标注</span>
+              </td>
+              <td class="saved-at-cell" :title="problem.savedAt || undefined">
+                <template v-if="problem.savedAt">
+                  <span class="saved-date">{{ splitSavedAt(problem.savedAt).date }}</span>
+                  <small v-if="splitSavedAt(problem.savedAt).time" class="saved-time">
+                    {{ splitSavedAt(problem.savedAt).time }}
+                  </small>
+                </template>
+                <span v-else class="muted-text">—</span>
+              </td>
+              <td class="status-cell">
+                <button
+                  type="button"
+                  class="complete-btn"
+                  :class="{ 'is-done': problem.completed }"
+                  :disabled="togglingKey === problemKey(problem)"
+                  :title="problem.completed ? '点击取消已完成标记' : '点击标记为已完成以显示算法标签'"
+                  @click="toggleCompleted(problem)"
+                >
+                  {{ problem.completed ? '✓ 已完成' : '○ 未完成' }}
+                </button>
+                <small v-if="problem.solutionStatus === 'written'" class="written-hint">
+                  {{ statusNames.written }}
+                </small>
+              </td>
+              <td class="action-cell">
+                <a
+                  :href="problem.problemUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  :aria-label="`${problem.title}的原题`"
+                >
+                  原题
+                </a>
+                <button
+                  v-if="problem.localOnly"
+                  type="button"
+                  class="mini-action-btn"
+                  title="下载 Markdown"
+                  @click="downloadMarkdown(problem)"
+                >
+                  导出
+                </button>
+              </td>
+              <td v-if="showDeleteColumn" class="delete-cell">
+                <template v-if="localFsMode || problem.localOnly">
+                  <div v-if="confirmDeleteKey === problemKey(problem)" class="delete-confirm-group">
+                    <button
+                      type="button"
+                      class="delete-btn delete-btn-confirm"
+                      :disabled="deletingKey === problemKey(problem)"
+                      @click="confirmDelete(problem)"
+                    >
+                      {{ deletingKey === problemKey(problem) ? '…' : '确认' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="delete-btn delete-btn-cancel"
+                      :disabled="deletingKey === problemKey(problem)"
+                      @click="cancelDelete"
+                    >
+                      取消
+                    </button>
+                  </div>
+                  <button
+                    v-else
+                    type="button"
+                    class="delete-btn"
+                    :aria-label="`删除 ${problem.title}`"
+                    @click="requestDelete(problem)"
+                  >
+                    删除
+                  </button>
+                </template>
+                <span v-else class="muted-text">—</span>
+              </td>
+            </tr>
+
+            <tr v-if="isNoteExpanded(problem)" class="note-drawer-row">
+              <td :colspan="tableColumnCount" class="note-drawer-cell">
+                <div class="note-drawer">
+                  <div class="note-drawer-head">
+                    <div class="note-drawer-title-group">
+                      <span class="note-drawer-title">题目备注</span>
+                      <span
+                        v-if="noteSavedNoticeKey === problemKey(problem) && editingNoteKey !== problemKey(problem)"
+                        class="note-saved-badge"
+                      >
+                        已保存
+                      </span>
+                      <span v-if="!localFsMode || problem.localOnly" class="note-mode-hint">
+                        （保存在当前浏览器）
+                      </span>
+                    </div>
+                    <div class="note-drawer-actions">
+                      <template v-if="editingNoteKey === problemKey(problem)">
+                        <button
+                          type="button"
+                          class="note-action-btn note-save-btn"
+                          :disabled="savingNoteKey === problemKey(problem)"
+                          @click="saveNote(problem)"
+                        >
+                          {{ savingNoteKey === problemKey(problem) ? '保存中…' : '保存' }}
+                        </button>
+                        <button
+                          type="button"
+                          class="note-action-btn note-cancel-btn"
+                          :disabled="savingNoteKey === problemKey(problem)"
+                          @click="cancelEditNote"
+                        >
+                          取消
+                        </button>
+                      </template>
+                      <button
+                        v-else
+                        type="button"
+                        class="note-action-btn note-edit-btn"
+                        @click="startEditNote(problem)"
+                      >
+                        修改
+                      </button>
+                    </div>
+                  </div>
+
+                  <div v-if="editingNoteKey === problemKey(problem)" class="note-editor">
+                    <textarea
+                      v-model="editingNoteDraft"
+                      :data-note-key="problemKey(problem)"
+                      class="note-textarea"
+                      rows="3"
+                      placeholder="输入这道题的思路、关键结论、易错点或复盘记录…（支持 Ctrl+Enter 快速保存）"
+                      :disabled="savingNoteKey === problemKey(problem)"
+                      @keydown.ctrl.enter.prevent="saveNote(problem)"
+                      @keydown.meta.enter.prevent="saveNote(problem)"
+                    />
+                    <p v-if="noteError[problemKey(problem)]" class="note-error" role="alert">
+                      {{ noteError[problemKey(problem)] }}
+                    </p>
+                  </div>
+                  <div v-else-if="problem.note" class="note-content">{{ problem.note }}</div>
+                  <p v-else class="note-empty">暂无备注，点击右上角「修改」直接添加备注。</p>
+                </div>
+              </td>
+            </tr>
+          </template>
         </tbody>
       </table>
     </div>
@@ -2164,5 +2415,187 @@ function problemHref(problem: LocalCachedProblem): string {
 .written-hint {
   margin-top: 2px;
   text-align: center;
+}
+
+/* 可伸展备注按钮与展开面板 */
+.note-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 5px;
+  padding: 1px 7px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 999px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-2);
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+}
+
+.note-toggle-btn:hover,
+.note-toggle-btn.is-open {
+  border-color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+}
+
+.note-toggle-btn.has-note {
+  color: var(--vp-c-text-1);
+}
+
+.note-chevron {
+  transition: transform 0.18s ease;
+}
+
+.note-toggle-btn.is-open .note-chevron {
+  transform: rotate(180deg);
+}
+
+.note-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--vp-c-brand-1);
+}
+
+.row-note-open td {
+  border-bottom-color: transparent;
+}
+
+.note-drawer-row {
+  background: var(--vp-c-bg-soft) !important;
+}
+
+.note-drawer-cell {
+  padding: 0 10px 10px !important;
+  border-top: none !important;
+}
+
+.note-drawer {
+  padding: 10px 12px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  background: var(--vp-c-bg);
+}
+
+.note-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.note-drawer-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.note-drawer-title {
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.note-saved-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dark .note-saved-badge {
+  color: #34d399;
+}
+
+.note-mode-hint {
+  color: var(--vp-c-text-3);
+  font-size: 11.5px;
+}
+
+.note-drawer-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.note-action-btn {
+  padding: 2px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s, border-color 0.15s, background-color 0.15s;
+}
+
+.note-edit-btn,
+.note-cancel-btn {
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+}
+
+.note-edit-btn:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.note-save-btn {
+  border: 1px solid var(--vp-c-brand-1);
+  background: var(--vp-c-brand-1);
+  color: #fff;
+}
+
+.dark .note-save-btn {
+  color: #161618;
+}
+
+.note-action-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.note-content {
+  color: var(--vp-c-text-1);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.note-empty {
+  margin: 0 !important;
+  color: var(--vp-c-text-3);
+  font-size: 12.5px;
+}
+
+.note-textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--vp-c-brand-1);
+  border-radius: 6px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.note-error {
+  margin: 6px 0 0 !important;
+  color: #dc2626;
+  font-size: 12px;
+}
+
+.dark .note-error {
+  color: #f87171;
 }
 </style>

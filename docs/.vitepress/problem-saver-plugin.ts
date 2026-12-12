@@ -13,6 +13,7 @@ import {
   mapExternalTagsToAlgorithmIds,
   normalizeTagKey,
   parseProblemUrl,
+  yamlQuoteMultiline,
   type AlgorithmVocabEntry,
   type ProblemMarkdownInput,
   type ResolvedProblemDraft
@@ -282,10 +283,16 @@ async function fetchLeetCodeQuestion(
 
 function unquoteYamlScalar(raw: string): string {
   const trimmed = raw.trim()
-  if (
-    (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
-    (trimmed.startsWith('"') && trimmed.endsWith('"'))
-  ) {
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      const parsed = JSON.parse(trimmed)
+      if (typeof parsed === 'string') return parsed
+    } catch {
+      // Fallback to raw slice below
+    }
+    return trimmed.slice(1, -1)
+  }
+  if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
     return trimmed.slice(1, -1).replace(/''/g, "'")
   }
   return trimmed
@@ -505,11 +512,12 @@ function updateExistingMarkdownFrontmatter(
     'difficulty',
     'algorithms',
     'saved_at',
+    'note',
     'completed',
     'solution_status'
   ])
 
-  // Preserve existing written status & completed state unless explicitly overridden
+  // Preserve existing written status, note & completed state unless explicitly overridden
   const preservedStatus =
     parsed.fields.solution_status === 'written'
       ? 'written'
@@ -518,6 +526,10 @@ function updateExistingMarkdownFrontmatter(
     input.completed !== undefined
       ? input.completed
       : parsed.fields.completed === 'true'
+  const preservedNote =
+    input.note !== undefined && input.note.trim() !== ''
+      ? input.note
+      : parsed.fields.note
 
   const preservedExtraLines: string[] = []
   let skippingBlockList = false
@@ -536,6 +548,7 @@ function updateExistingMarkdownFrontmatter(
   const frontmatterLines = [
     ...buildProblemFrontmatterLines({
       ...input,
+      note: preservedNote,
       completed: preservedCompleted,
       solutionStatus: preservedStatus
     }),
@@ -721,10 +734,163 @@ async function saveProblemToDisk(body: SaveRequestBody) {
       contest,
       difficulty,
       savedAt,
+      note:
+        markdownInput.note !== undefined && markdownInput.note.trim() !== ''
+          ? markdownInput.note.trim()
+          : existing?.frontmatter.note || undefined,
       completed: existing?.frontmatter.completed === 'true',
       solutionStatus: existing?.frontmatter.solution_status === 'written' ? 'written' : 'collected',
       sample: existing?.frontmatter.sample === 'true'
     }
+  }
+}
+
+async function updateProblemNoteOnDisk(body: {
+  platform?: string
+  problemId?: string
+  note?: unknown
+}) {
+  if (!isPlatform(body.platform)) {
+    throw new Error('无效的平台类型，必须是 atcoder、codeforces 或 leetcode。')
+  }
+  const platform: Platform = body.platform
+  const problemId = typeof body.problemId === 'string' ? body.problemId.trim() : ''
+  if (!problemId) {
+    throw new Error('缺少题号（problemId）。')
+  }
+  if (typeof body.note !== 'string') {
+    throw new Error('note 必须是字符串。')
+  }
+
+  const existing = await findExistingProblem(platform, problemId)
+  if (!existing) {
+    return null
+  }
+
+  const platformDir = path.join(problemsRootDir, platform)
+  const resolved = path.resolve(existing.filePath)
+  if (
+    !resolved.startsWith(platformDir + path.sep) ||
+    path.basename(resolved).toLowerCase() === 'index.md'
+  ) {
+    throw new Error('非法的题目文件路径。')
+  }
+
+  const content = await fs.readFile(resolved, 'utf8')
+  const parsed = parseSimpleFrontmatter(content)
+  if (!parsed) {
+    throw new Error('题目文件缺少有效的 frontmatter。')
+  }
+
+  const normalizedNote = body.note.replace(/\r\n/g, '\n').trim()
+  const nextLines = parsed.rawLines.filter(line => !/^note\s*:/.test(line))
+  if (normalizedNote) {
+    const insertIdx = nextLines.findIndex(line => /^(completed|solution_status)\s*:/.test(line))
+    const noteLine = `note: ${yamlQuoteMultiline(normalizedNote)}`
+    if (insertIdx >= 0) {
+      nextLines.splice(insertIdx, 0, noteLine)
+    } else {
+      nextLines.push(noteLine)
+    }
+  }
+
+  const nextContent = `---\n${nextLines.join('\n')}\n---\n${parsed.body}`
+  await fs.writeFile(resolved, nextContent, 'utf8')
+
+  return {
+    platform,
+    problemId,
+    note: normalizedNote,
+    filePath: existing.relativePath
+  }
+}
+
+async function updateProblemSolutionOnDisk(body: {
+  platform?: string
+  problemId?: string
+  idea?: unknown
+  code?: unknown
+  lang?: unknown
+}) {
+  if (!isPlatform(body.platform)) {
+    throw new Error('无效的平台类型，必须是 atcoder、codeforces 或 leetcode。')
+  }
+  const platform: Platform = body.platform
+  const problemId = typeof body.problemId === 'string' ? body.problemId.trim() : ''
+  if (!problemId) {
+    throw new Error('缺少题号（problemId）。')
+  }
+  if (body.idea !== undefined && typeof body.idea !== 'string') {
+    throw new Error('解题思路（idea）必须是字符串。')
+  }
+  if (body.code !== undefined && typeof body.code !== 'string') {
+    throw new Error('通过代码（code）必须是字符串。')
+  }
+  if (body.lang !== undefined && typeof body.lang !== 'string') {
+    throw new Error('代码语言（lang）必须是字符串。')
+  }
+
+  const existing = await findExistingProblem(platform, problemId)
+  if (!existing) {
+    return null
+  }
+
+  const platformDir = path.join(problemsRootDir, platform)
+  const resolved = path.resolve(existing.filePath)
+  if (
+    !resolved.startsWith(platformDir + path.sep) ||
+    path.basename(resolved).toLowerCase() === 'index.md'
+  ) {
+    throw new Error('非法的题目文件路径。')
+  }
+
+  const content = await fs.readFile(resolved, 'utf8')
+  const parsed = parseSimpleFrontmatter(content)
+  if (!parsed) {
+    throw new Error('题目文件缺少有效的 frontmatter。')
+  }
+
+  const nextIdea =
+    body.idea !== undefined
+      ? body.idea.replace(/\r\n/g, '\n').trim()
+      : (parsed.fields.solution_idea ?? '').replace(/\r\n/g, '\n').trim()
+  const nextCode =
+    body.code !== undefined
+      ? body.code.replace(/\r\n/g, '\n').replace(/\s+$/, '')
+      : (parsed.fields.solution_code ?? '').replace(/\r\n/g, '\n').replace(/\s+$/, '')
+  const nextLang =
+    body.lang !== undefined
+      ? body.lang.trim() || 'cpp'
+      : parsed.fields.solution_lang?.trim() || 'cpp'
+
+  const hasSolution = Boolean(nextIdea || nextCode)
+  const nextStatus: 'collected' | 'written' = hasSolution ? 'written' : 'collected'
+
+  const nextLines = parsed.rawLines.filter(
+    line => !/^(solution_idea|solution_code|solution_lang|solution_status)\s*:/.test(line)
+  )
+
+  if (nextIdea) {
+    nextLines.push(`solution_idea: ${yamlQuoteMultiline(nextIdea)}`)
+  }
+  if (nextCode) {
+    nextLines.push(`solution_lang: ${yamlQuoteMultiline(nextLang)}`)
+    nextLines.push(`solution_code: ${JSON.stringify(nextCode)}`)
+  }
+  nextLines.push(`solution_status: ${nextStatus}`)
+
+  const nextContent = `---\n${nextLines.join('\n')}\n---\n${parsed.body}`
+  await fs.writeFile(resolved, nextContent, 'utf8')
+
+  return {
+    platform,
+    problemId,
+    idea: nextIdea,
+    code: nextCode,
+    lang: nextLang,
+    solutionStatus: nextStatus,
+    filePath: existing.relativePath,
+    resolvedPath: resolved
   }
 }
 
@@ -819,9 +985,13 @@ async function deleteProblemFromDisk(body: { platform?: string; problemId?: stri
   }
 }
 
-function invalidateProblemsData(server: ViteDevServer) {
+function invalidateProblemsData(server: ViteDevServer, extraFilePath?: string) {
+  const normalizedExtra = extraFilePath ? extraFilePath.replace(/\\/g, '/').toLowerCase() : ''
   for (const [id, mod] of server.moduleGraph.idToModuleMap) {
-    if (id.includes('problems.data')) {
+    if (
+      id.includes('problems.data') ||
+      (normalizedExtra && id.replace(/\\/g, '/').toLowerCase().includes(normalizedExtra))
+    ) {
       server.moduleGraph.invalidateModule(mod)
     }
   }
@@ -911,6 +1081,51 @@ export function problemSaverPlugin(): Plugin {
             sendJson(res, 200, { ok: true, ...updated })
           } catch (err) {
             const message = err instanceof Error ? err.message : '更新完成状态失败。'
+            sendJson(res, 400, { error: message })
+          }
+          return
+        }
+
+        if (pathname.endsWith('/__problem-api/update-note') && req.method === 'POST') {
+          try {
+            const body = await readJsonBody<{
+              platform?: string
+              problemId?: string
+              note?: unknown
+            }>(req)
+            const updated = await updateProblemNoteOnDisk(body)
+            if (!updated) {
+              sendJson(res, 404, { error: '未找到对应的题目文件。' })
+              return
+            }
+            invalidateProblemsData(server)
+            sendJson(res, 200, { ok: true, ...updated })
+          } catch (err) {
+            const message = err instanceof Error ? err.message : '保存备注失败。'
+            sendJson(res, 400, { error: message })
+          }
+          return
+        }
+
+        if (pathname.endsWith('/__problem-api/update-solution') && req.method === 'POST') {
+          try {
+            const body = await readJsonBody<{
+              platform?: string
+              problemId?: string
+              idea?: unknown
+              code?: unknown
+              lang?: unknown
+            }>(req)
+            const updated = await updateProblemSolutionOnDisk(body)
+            if (!updated) {
+              sendJson(res, 404, { error: '未找到对应的题目文件。' })
+              return
+            }
+            invalidateProblemsData(server, updated.resolvedPath)
+            const { resolvedPath: _ignored, ...publicPayload } = updated
+            sendJson(res, 200, { ok: true, ...publicPayload })
+          } catch (err) {
+            const message = err instanceof Error ? err.message : '保存题解与代码失败。'
             sendJson(res, 400, { error: message })
           }
           return

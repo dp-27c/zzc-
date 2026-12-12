@@ -12,6 +12,7 @@ export interface Problem {
   contest?: string
   difficulty?: number | string
   savedAt?: string
+  note?: string
   completed: boolean
   solutionStatus: 'collected' | 'written'
   sample: boolean
@@ -58,6 +59,7 @@ export default createContentLoader('algo/problems/**/*.md', {
         contest,
         difficulty,
         saved_at,
+        note,
         completed,
         solution_status,
         sample
@@ -102,6 +104,16 @@ export default createContentLoader('algo/problems/**/*.md', {
         }
       }
 
+      let parsedNote: string | undefined
+      if (note !== undefined && note !== null && note !== '') {
+        if (typeof note === 'string') {
+          const normalizedNote = note.replace(/\r\n/g, '\n').trim()
+          if (normalizedNote) parsedNote = normalizedNote
+        } else {
+          fail('note 必须是字符串')
+        }
+      }
+
       if (completed !== undefined && typeof completed !== 'boolean') {
         fail('completed 必须是布尔值')
       }
@@ -127,6 +139,7 @@ export default createContentLoader('algo/problems/**/*.md', {
         contest: contest === undefined ? undefined : requiredText('contest', contest),
         difficulty: parsedDifficulty,
         savedAt: parsedSavedAt,
+        note: parsedNote,
         completed: completed === true,
         solutionStatus: solution_status,
         sample: sample === true
