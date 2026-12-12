@@ -43,3 +43,12 @@
 #VPSidebarNav > .route-sidebar ~ .group {
   display: none;
 }
+
+/* Give the OVO poster gallery comfortable breathing room while keeping layout centered. */
+.VPContent.ovo-page .VPDoc .container {
+  max-width: 100%;
+}
+
+.VPContent.ovo-page .VPDoc .content-container {
+  max-width: 980px;
+}

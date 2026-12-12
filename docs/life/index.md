@@ -23,6 +23,20 @@ const items = [
       { label: '截止日期' },
       { label: '详细说明' }
     ]
+  },
+  {
+    title: 'OVO',
+    href: '/life/ovo/',
+    icon: 'ovo',
+    tone: 'indigo',
+    badge: '兴趣馆',
+    brief: '追番、观影与游戏收藏',
+    subItems: [
+      { label: '动漫' },
+      { label: '电影' },
+      { label: '影视' },
+      { label: '游戏' }
+    ]
   }
 ]
 </script>
