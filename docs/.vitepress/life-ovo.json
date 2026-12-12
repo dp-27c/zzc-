@@ -1,0 +1,67 @@
+{
+  "categories": [
+    {
+      "id": "anime",
+      "name": "动漫",
+      "subcategories": [
+        {
+          "id": "anime-cn",
+          "name": "国创"
+        },
+        {
+          "id": "anime-overseas",
+          "name": "海外"
+        }
+      ]
+    },
+    {
+      "id": "film",
+      "name": "影视",
+      "subcategories": [
+        {
+          "id": "film-movie",
+          "name": "电影"
+        },
+        {
+          "id": "film-series",
+          "name": "连续剧"
+        },
+        {
+          "id": "film-jp",
+          "name": "日"
+        },
+        {
+          "id": "film-us",
+          "name": "美"
+        },
+        {
+          "id": "film-cn",
+          "name": "中国"
+        }
+      ]
+    },
+    {
+      "id": "game",
+      "name": "游戏",
+      "subcategories": [
+        {
+          "id": "game-action",
+          "name": "动作"
+        },
+        {
+          "id": "game-multi",
+          "name": "多人"
+        },
+        {
+          "id": "game-story",
+          "name": "剧情"
+        },
+        {
+          "id": "game-roguelike",
+          "name": "肉鸽"
+        }
+      ]
+    }
+  ],
+  "works": []
+}

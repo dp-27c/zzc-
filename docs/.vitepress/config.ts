@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitepress'
 import { algorithmLearningSidebar } from './algorithm-learning'
+import { ovoDevPlugin } from './ovo-dev-plugin'
 import { problemSaverPlugin } from './problem-saver-plugin'
 import { todoDevPlugin } from './todo-dev-plugin'
 import { topicSidebar } from './topic-navigation'
@@ -10,7 +11,7 @@ export default defineConfig({
   description: '算法笔记、C++ 模板、题库与生活记录',
   base: '/zzc-/',
   vite: {
-    plugins: [problemSaverPlugin(), todoDevPlugin()]
+    plugins: [problemSaverPlugin(), todoDevPlugin(), ovoDevPlugin()]
   },
   markdown: { math: true, headers: { level: [2, 3, 4, 5] } },
   lastUpdated: true,
@@ -64,7 +65,8 @@ export default defineConfig({
         text: '生活',
         link: '/life/',
         items: [
-          { text: '待办', link: '/life/todo/' }
+          { text: '待办', link: '/life/todo/' },
+          { text: 'OVO', link: '/life/ovo/' }
         ]
       },
       { text: '简历', link: '/resume/' }
