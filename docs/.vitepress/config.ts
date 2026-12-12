@@ -2,6 +2,7 @@ import { defineConfig } from 'vitepress'
 import { algorithmLearningSidebar } from './algorithm-learning'
 import { ovoDevPlugin } from './ovo-dev-plugin'
 import { problemSaverPlugin } from './problem-saver-plugin'
+import { resumeDevPlugin } from './resume-dev-plugin'
 import { todoDevPlugin } from './todo-dev-plugin'
 import { topicSidebar } from './topic-navigation'
 
@@ -10,8 +11,9 @@ export default defineConfig({
   title: 'zzc 的笔记',
   description: '算法笔记、C++ 模板、题库与生活记录',
   base: '/zzc-/',
+  srcExclude: ['resume/private/**'],
   vite: {
-    plugins: [problemSaverPlugin(), todoDevPlugin(), ovoDevPlugin()]
+    plugins: [problemSaverPlugin(), resumeDevPlugin(), todoDevPlugin(), ovoDevPlugin()]
   },
   markdown: { math: true, headers: { level: [2, 3, 4, 5] } },
   lastUpdated: true,

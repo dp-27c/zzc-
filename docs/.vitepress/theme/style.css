@@ -52,3 +52,37 @@
 .VPContent.ovo-page .VPDoc .content-container {
   max-width: 980px;
 }
+
+/* Dedicated A4 print layout when printing an unlocked resume page */
+@page {
+  size: A4;
+  margin: 12mm 14mm;
+}
+
+@media print {
+  body:has(.resume-sheet) {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  body:has(.resume-sheet) .VPNav,
+  body:has(.resume-sheet) .VPSidebar,
+  body:has(.resume-sheet) .VPLocalNav,
+  body:has(.resume-sheet) .VPDocAside,
+  body:has(.resume-sheet) .VPDocFooter,
+  body:has(.resume-sheet) .VPBackdrop {
+    display: none !important;
+  }
+
+  body:has(.resume-sheet) .VPContent,
+  body:has(.resume-sheet) .VPDoc,
+  body:has(.resume-sheet) .VPDoc .container,
+  body:has(.resume-sheet) .VPDoc .content,
+  body:has(.resume-sheet) .VPDoc .content-container,
+  body:has(.resume-sheet) .resume-gate-container {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+  }
+}
