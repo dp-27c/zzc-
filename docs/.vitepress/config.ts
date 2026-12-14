@@ -11,7 +11,7 @@ export default defineConfig({
   title: 'zzc 的笔记',
   description: '算法笔记、C++ 模板、题库与生活记录',
   base: '/zzc-/',
-  srcExclude: ['resume/private/**'],
+  srcExclude: ['resume/private/**', 'private/private/**'],
   vite: {
     plugins: [problemSaverPlugin(), resumeDevPlugin(), todoDevPlugin(), ovoDevPlugin()]
   },
@@ -71,7 +71,14 @@ export default defineConfig({
           { text: 'OVO', link: '/life/ovo/' }
         ]
       },
-      { text: '简历', link: '/resume/' }
+      {
+        text: '私人空间',
+        link: '/private/',
+        items: [
+          { text: '密码箱', link: '/private/vault/' },
+          { text: '个人简历', link: '/private/resume/' }
+        ]
+      }
     ],
     search: {
       provider: 'local',

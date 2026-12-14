@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-14 10:30",
+  "items": [
+    {
+      "id": "acc-example-github",
+      "category": "platforms",
+      "title": "GitHub（示例条目）",
+      "username": "dp-27c",
+      "email": "your-email@example.com",
+      "password": "请勿把真实密码填在示例文件中",
+      "url": "https://github.com/login",
+      "tags": ["代码托管", "2FA"],
+      "notes": "真实账号请在解锁「密码箱」后通过页面新增，本地自动保存在被 .gitignore 忽略的 docs/private/private/vault.json。",
+      "pinned": true,
+      "createdAt": "2026-12-14 10:30",
+      "updatedAt": "2026-12-14 10:30"
+    }
+  ]
+}

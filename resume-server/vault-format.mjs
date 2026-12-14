@@ -1,17 +1,21 @@
 /**
- * Shared zero-dependency Web Crypto utilities for packing/unpacking the encrypted
- * resume vault (`resume.vault`), timing-safe passcode verification, and stateless
- * HMAC-SHA256 PDF download tokens.
+ * Shared zero-dependency Web Crypto utilities for packing/unpacking:
+ * 1) Encrypted resume vault (`resume.vault`, magic "ZZCV")
+ * 2) Encrypted personal account password vault (`accounts.vault`, magic "ZZCP")
+ * 3) Timing-safe passcode verification & stateless HMAC-SHA256 scoped Bearer tokens.
  *
  * Compatible with both Node.js 22+ and Cloudflare Workers (`globalThis.crypto.subtle`).
  */
 
 const VAULT_MAGIC = new Uint8Array([0x5a, 0x5a, 0x43, 0x56]) // "ZZCV"
+const ACCOUNT_VAULT_MAGIC = new Uint8Array([0x5a, 0x5a, 0x43, 0x50]) // "ZZCP"
 const VAULT_VERSION = 1
 const SALT_BYTES = 16
 const IV_BYTES = 12
 const HEADER_BYTES = 4 + 1 + 4 + SALT_BYTES + IV_BYTES // 37 bytes
 export const DEFAULT_PBKDF2_ITERATIONS = 600_000
+/** Cloudflare Workers `workerd` caps Web Crypto PBKDF2 at 100,000 iterations. */
+export const WORKER_SAFE_PBKDF2_ITERATIONS = 100_000
 export const MAX_PDF_TOKEN_TTL_SEC = 3600
 
 const textEncoder = new TextEncoder()
@@ -110,22 +114,73 @@ async function deriveAesKey(secret, salt, iterations, usages) {
   )
 }
 
+async function encryptBinaryEnvelope({ magic, plaintext, secret, iterations }) {
+  if (!secret || typeof secret !== 'string' || secret.length < 8) {
+    throw new Error('Vault secret must be a string with at least 8 characters.')
+  }
+
+  const cryptoApi = getCrypto()
+  const salt = cryptoApi.getRandomValues(new Uint8Array(SALT_BYTES))
+  const iv = cryptoApi.getRandomValues(new Uint8Array(IV_BYTES))
+  const key = await deriveAesKey(secret, salt, iterations, ['encrypt'])
+
+  const encrypted = new Uint8Array(
+    await cryptoApi.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext)
+  )
+
+  const out = new Uint8Array(HEADER_BYTES + encrypted.length)
+  out.set(magic, 0)
+  out[4] = VAULT_VERSION
+  new DataView(out.buffer).setUint32(5, iterations, false)
+  out.set(salt, 9)
+  out.set(iv, 9 + SALT_BYTES)
+  out.set(encrypted, HEADER_BYTES)
+  return out
+}
+
+async function decryptBinaryEnvelope({ vaultBytes, expectedMagic, secret, label }) {
+  const bytes = vaultBytes instanceof Uint8Array ? vaultBytes : new Uint8Array(vaultBytes)
+  if (bytes.length <= HEADER_BYTES + 16) {
+    throw new Error(`Invalid ${label} file: file is too small.`)
+  }
+
+  for (let i = 0; i < expectedMagic.length; i += 1) {
+    if (bytes[i] !== expectedMagic[i]) {
+      throw new Error(`Invalid ${label} file: bad magic header.`)
+    }
+  }
+
+  const version = bytes[4]
+  if (version !== VAULT_VERSION) {
+    throw new Error(`Unsupported ${label} version: ${version}`)
+  }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const iterations = view.getUint32(5, false)
+  if (iterations < 10_000 || iterations > 5_000_000) {
+    throw new Error(`Invalid PBKDF2 iteration count: ${iterations}`)
+  }
+
+  const salt = bytes.subarray(9, 9 + SALT_BYTES)
+  const iv = bytes.subarray(9 + SALT_BYTES, HEADER_BYTES)
+  const ciphertext = bytes.subarray(HEADER_BYTES)
+
+  const key = await deriveAesKey(secret, salt, iterations, ['decrypt'])
+  try {
+    const plaintextBuffer = await getCrypto().subtle.decrypt(
+      { name: 'AES-GCM', iv },
+      key,
+      ciphertext
+    )
+    return new Uint8Array(plaintextBuffer)
+  } catch {
+    throw new Error(`Failed to decrypt ${label}: wrong vault secret or corrupted data.`)
+  }
+}
+
 /**
  * Packs structured resume JSON + optional PDF binary into a single AES-256-GCM
- * encrypted binary vault (`Uint8Array`).
- *
- * Binary layout:
- * - [0..3]   Magic "ZZCV"
- * - [4]      Version (1)
- * - [5..8]   PBKDF2 iterations (uint32 BE)
- * - [9..24]  Salt (16 bytes)
- * - [25..36] AES-GCM IV (12 bytes)
- * - [37..]   AES-GCM ciphertext + auth tag
- *
- * Inner plaintext layout:
- * - [0..3]              JSON byte length (uint32 BE)
- * - [4..4+jsonLen-1]    UTF-8 JSON `{ resume, pdfFileName, packedAt }`
- * - [4+jsonLen..]       Raw PDF bytes (may be empty)
+ * encrypted binary vault (`Uint8Array`, magic "ZZCV").
  */
 export async function packVault({
   resume,
@@ -134,11 +189,6 @@ export async function packVault({
   secret,
   iterations = DEFAULT_PBKDF2_ITERATIONS
 }) {
-  if (!secret || typeof secret !== 'string' || secret.length < 8) {
-    throw new Error('Vault secret must be a string with at least 8 characters.')
-  }
-
-  const cryptoApi = getCrypto()
   const metaJson = JSON.stringify({
     resume,
     pdfFileName,
@@ -154,76 +204,34 @@ export async function packVault({
     plaintext.set(pdfArray, 4 + jsonBytes.length)
   }
 
-  const salt = cryptoApi.getRandomValues(new Uint8Array(SALT_BYTES))
-  const iv = cryptoApi.getRandomValues(new Uint8Array(IV_BYTES))
-  const key = await deriveAesKey(secret, salt, iterations, ['encrypt'])
-
-  const encrypted = new Uint8Array(
-    await cryptoApi.subtle.encrypt(
-      { name: 'AES-GCM', iv },
-      key,
-      plaintext
-    )
-  )
-
-  const vault = new Uint8Array(HEADER_BYTES + encrypted.length)
-  vault.set(VAULT_MAGIC, 0)
-  vault[4] = VAULT_VERSION
-  new DataView(vault.buffer).setUint32(5, iterations, false)
-  vault.set(salt, 9)
-  vault.set(iv, 9 + SALT_BYTES)
-  vault.set(encrypted, HEADER_BYTES)
-  return vault
+  return encryptBinaryEnvelope({
+    magic: VAULT_MAGIC,
+    plaintext,
+    secret,
+    iterations
+  })
 }
 
 /**
- * Decrypts and unpacks a binary vault produced by `packVault`.
+ * Decrypts and unpacks a binary resume vault produced by `packVault`.
  */
 export async function unpackVault(vaultBytes, secret) {
-  const bytes = vaultBytes instanceof Uint8Array ? vaultBytes : new Uint8Array(vaultBytes)
-  if (bytes.length <= HEADER_BYTES + 16) {
-    throw new Error('Invalid vault file: file is too small.')
-  }
+  const plaintext = await decryptBinaryEnvelope({
+    vaultBytes,
+    expectedMagic: VAULT_MAGIC,
+    secret,
+    label: 'resume vault'
+  })
 
-  for (let i = 0; i < VAULT_MAGIC.length; i += 1) {
-    if (bytes[i] !== VAULT_MAGIC[i]) {
-      throw new Error('Invalid vault file: bad magic header.')
-    }
-  }
-
-  const version = bytes[4]
-  if (version !== VAULT_VERSION) {
-    throw new Error(`Unsupported vault version: ${version}`)
-  }
-
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const iterations = view.getUint32(5, false)
-  if (iterations < 10_000 || iterations > 5_000_000) {
-    throw new Error(`Invalid PBKDF2 iteration count: ${iterations}`)
-  }
-
-  const salt = bytes.subarray(9, 9 + SALT_BYTES)
-  const iv = bytes.subarray(9 + SALT_BYTES, HEADER_BYTES)
-  const ciphertext = bytes.subarray(HEADER_BYTES)
-
-  const key = await deriveAesKey(secret, salt, iterations, ['decrypt'])
-  let plaintextBuffer
-  try {
-    plaintextBuffer = await getCrypto().subtle.decrypt(
-      { name: 'AES-GCM', iv },
-      key,
-      ciphertext
-    )
-  } catch {
-    throw new Error('Failed to decrypt resume vault: wrong vault secret or corrupted data.')
-  }
-
-  const plaintext = new Uint8Array(plaintextBuffer)
   if (plaintext.length < 4) {
     throw new Error('Corrupted vault payload.')
   }
 
-  const jsonLength = new DataView(plaintext.buffer, plaintext.byteOffset, plaintext.byteLength).getUint32(0, false)
+  const jsonLength = new DataView(
+    plaintext.buffer,
+    plaintext.byteOffset,
+    plaintext.byteLength
+  ).getUint32(0, false)
   if (4 + jsonLength > plaintext.length) {
     throw new Error('Corrupted vault payload length.')
   }
@@ -234,11 +242,57 @@ export async function unpackVault(vaultBytes, secret) {
 
   return {
     resume: parsed.resume,
-    pdfFileName: typeof parsed.pdfFileName === 'string' && parsed.pdfFileName.trim()
-      ? parsed.pdfFileName.trim()
-      : 'resume.pdf',
+    pdfFileName:
+      typeof parsed.pdfFileName === 'string' && parsed.pdfFileName.trim()
+        ? parsed.pdfFileName.trim()
+        : 'resume.pdf',
     packedAt: typeof parsed.packedAt === 'string' ? parsed.packedAt : undefined,
     pdfBytes: pdfSlice.length > 0 ? pdfSlice : null
+  }
+}
+
+/**
+ * Packs personal account password vault JSON into an AES-256-GCM encrypted binary
+ * container (`accounts.vault`, magic "ZZCP"). Defaults to 100,000 PBKDF2 iterations
+ * so encryption/decryption works identically on Cloudflare Workers and Node.js 22+.
+ */
+export async function packPasswordVault({
+  vault,
+  secret,
+  iterations = WORKER_SAFE_PBKDF2_ITERATIONS
+}) {
+  const jsonText = JSON.stringify({
+    vault,
+    packedAt: new Date().toISOString()
+  })
+  const plaintext = textEncoder.encode(jsonText)
+  return encryptBinaryEnvelope({
+    magic: ACCOUNT_VAULT_MAGIC,
+    plaintext,
+    secret,
+    iterations
+  })
+}
+
+/**
+ * Decrypts and unpacks a binary personal account vault produced by `packPasswordVault`.
+ */
+export async function unpackPasswordVault(vaultBytes, secret) {
+  const plaintext = await decryptBinaryEnvelope({
+    vaultBytes,
+    expectedMagic: ACCOUNT_VAULT_MAGIC,
+    secret,
+    label: 'account vault'
+  })
+
+  const parsed = JSON.parse(textDecoder.decode(plaintext))
+  if (!parsed || typeof parsed !== 'object' || !parsed.vault || typeof parsed.vault !== 'object') {
+    throw new Error('Corrupted account vault payload.')
+  }
+
+  return {
+    vault: parsed.vault,
+    packedAt: typeof parsed.packedAt === 'string' ? parsed.packedAt : undefined
   }
 }
 
@@ -253,13 +307,13 @@ async function importHmacKey(secret) {
 }
 
 /**
- * Signs a short-lived stateless HMAC-SHA256 Bearer token scoped for PDF retrieval.
+ * Signs a short-lived stateless HMAC-SHA256 Bearer token for a specific scope.
  */
-export async function signPdfToken(secret, ttlSeconds = 1800) {
+export async function signScopedToken(secret, scope, ttlSeconds = 1800) {
   const ttl = Math.min(Math.max(60, Math.floor(ttlSeconds)), MAX_PDF_TOKEN_TTL_SEC)
   const nowSec = Math.floor(Date.now() / 1000)
   const payload = {
-    scope: 'resume-pdf',
+    scope,
     iat: nowSec,
     exp: nowSec + ttl
   }
@@ -275,9 +329,9 @@ export async function signPdfToken(secret, ttlSeconds = 1800) {
 }
 
 /**
- * Verifies a stateless HMAC-SHA256 Bearer token for PDF download.
+ * Verifies a stateless HMAC-SHA256 Bearer token against its expected scope.
  */
-export async function verifyPdfToken(token, secret) {
+export async function verifyScopedToken(token, secret, expectedScope) {
   if (typeof token !== 'string' || !token.includes('.')) return false
   const parts = token.split('.')
   if (parts.length !== 2) return false
@@ -299,10 +353,146 @@ export async function verifyPdfToken(token, secret) {
 
   try {
     const payload = JSON.parse(textDecoder.decode(fromBase64Url(encodedPayload)))
-    if (payload?.scope !== 'resume-pdf') return false
+    if (payload?.scope !== expectedScope) return false
     const nowSec = Math.floor(Date.now() / 1000)
     return typeof payload.exp === 'number' && payload.exp > nowSec
   } catch {
     return false
+  }
+}
+
+/**
+ * Signs a short-lived stateless HMAC-SHA256 Bearer token scoped for PDF retrieval.
+ */
+export async function signPdfToken(secret, ttlSeconds = 1800) {
+  return signScopedToken(secret, 'resume-pdf', ttlSeconds)
+}
+
+/**
+ * Verifies a stateless HMAC-SHA256 Bearer token for PDF download.
+ */
+export async function verifyPdfToken(token, secret) {
+  return verifyScopedToken(token, secret, 'resume-pdf')
+}
+
+/**
+ * Signs a short-lived stateless HMAC-SHA256 Bearer token scoped for owner Password Vault CRUD.
+ */
+export async function signOwnerToken(secret, ttlSeconds = 1800) {
+  return signScopedToken(secret, 'private-vault', ttlSeconds)
+}
+
+/**
+ * Verifies a stateless HMAC-SHA256 Bearer token for owner Password Vault CRUD.
+ */
+export async function verifyOwnerToken(token, secret) {
+  return verifyScopedToken(token, secret, 'private-vault')
+}
+
+const ALLOWED_VAULT_CATEGORIES = new Set([
+  'platforms',
+  'mail-domain',
+  'servers-dev',
+  'notes-recovery'
+])
+
+function formatUtcTimestamp(date = new Date()) {
+  const pad = n => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function cleanStr(value, maxLen) {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.replace(/\r\n/g, '\n').trim()
+  return trimmed ? trimmed.slice(0, maxLen) : undefined
+}
+
+function cleanSecret(value, maxLen) {
+  if (typeof value !== 'string') return undefined
+  const normalized = value.replace(/\r\n/g, '\n')
+  return normalized.trim() ? normalized.slice(0, maxLen) : undefined
+}
+
+function cleanSafeHttpUrl(value) {
+  const candidate = cleanStr(value, 500)
+  if (!candidate) return undefined
+  try {
+    const parsed = new URL(candidate)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? candidate : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Validates and sanitizes a personal account vault payload before saving or returning.
+ */
+export function sanitizeAccountVaultData(raw) {
+  const now = formatUtcTimestamp()
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { version: 1, updatedAt: now, items: [] }
+  }
+
+  const rawItems = Array.isArray(raw.items) ? raw.items : []
+  const items = []
+  const seen = new Set()
+
+  for (const entry of rawItems) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const title = cleanStr(entry.title, 120)
+    if (!title) continue
+
+    const id =
+      cleanStr(entry.id, 80) ||
+      `acc-${Date.now().toString(36)}-${items.length.toString(36)}`
+    if (seen.has(id)) continue
+    seen.add(id)
+
+    const category = ALLOWED_VAULT_CATEGORIES.has(entry.category) ? entry.category : 'platforms'
+    const username = cleanStr(entry.username, 200)
+    const email = cleanStr(entry.email, 200)
+    const password = cleanSecret(entry.password, 1000)
+    const url = cleanSafeHttpUrl(entry.url)
+    const notes = cleanStr(entry.notes, 4000)
+    const pinned = entry.pinned === true
+    const createdAt = cleanStr(entry.createdAt, 40) || now
+    const updatedAt = cleanStr(entry.updatedAt, 40) || createdAt
+
+    let tags
+    if (Array.isArray(entry.tags)) {
+      const tagSet = new Set()
+      const cleanTagList = []
+      for (const t of entry.tags) {
+        const cleaned = cleanStr(t, 32)
+        if (!cleaned || tagSet.has(cleaned)) continue
+        tagSet.add(cleaned)
+        cleanTagList.push(cleaned)
+        if (cleanTagList.length >= 12) break
+      }
+      if (cleanTagList.length > 0) tags = cleanTagList
+    }
+
+    items.push({
+      id,
+      category,
+      title,
+      ...(username ? { username } : {}),
+      ...(email ? { email } : {}),
+      ...(password ? { password } : {}),
+      ...(url ? { url } : {}),
+      ...(tags ? { tags } : {}),
+      ...(notes ? { notes } : {}),
+      ...(pinned ? { pinned: true } : {}),
+      createdAt,
+      updatedAt
+    })
+
+    if (items.length >= 500) break
+  }
+
+  return {
+    version: 1,
+    updatedAt: cleanStr(raw.updatedAt, 40) || now,
+    items
   }
 }

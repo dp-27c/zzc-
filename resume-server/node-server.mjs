@@ -1,12 +1,19 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  WORKER_SAFE_PBKDF2_ITERATIONS,
+  packPasswordVault,
+  sanitizeAccountVaultData,
   sha256Bytes,
+  signOwnerToken,
   signPdfToken,
   toBase64Url,
+  unpackPasswordVault,
   unpackVault,
+  verifyOwnerToken,
   verifyPasscode,
   verifyPdfToken
 } from './vault-format.mjs'
@@ -44,8 +51,17 @@ await loadDotEnv(path.join(serverDir, '.env'))
 const PORT = Number(process.env.PORT || 8787)
 const HOST = process.env.HOST || '127.0.0.1'
 const VAULT_PATH = path.resolve(serverDir, process.env.RESUME_VAULT_PATH || './data/resume.vault')
+const ACCOUNTS_VAULT_PATH = path.resolve(
+  serverDir,
+  process.env.ACCOUNTS_VAULT_PATH || './data/accounts.vault'
+)
 const VAULT_SECRET = (process.env.RESUME_VAULT_SECRET || '').trim()
-const PASSCODES = (process.env.RESUME_PASSCODES || '')
+const ACCOUNTS_VAULT_SECRET = (process.env.ACCOUNTS_VAULT_SECRET || VAULT_SECRET).trim()
+const OWNER_PASSCODES = (process.env.OWNER_PASSCODES || process.env.PRIVATE_SPACE_PASSCODES || '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean)
+const RESUME_PASSCODES = (process.env.RESUME_PASSCODES || '')
   .split(',')
   .map(s => s.trim())
   .filter(Boolean)
@@ -58,20 +74,23 @@ const ALLOWED_ORIGINS = new Set(
 const TRUST_PROXY = process.env.TRUST_PROXY === 'true'
 const RATE_LIMIT_MAX = Math.max(3, Number(process.env.RATE_LIMIT_MAX || 10))
 const RATE_LIMIT_WINDOW_MS = Math.max(60_000, Number(process.env.RATE_LIMIT_WINDOW_MS || 15 * 60_000))
-const PDF_TOKEN_TTL_SEC = Math.max(60, Math.min(3600, Number(process.env.PDF_TOKEN_TTL_SEC || 1800)))
+const TOKEN_TTL_SEC = Math.max(60, Math.min(3600, Number(process.env.PDF_TOKEN_TTL_SEC || 1800)))
 
-if (!VAULT_SECRET) {
-  console.error('缺少必需环境变量 RESUME_VAULT_SECRET（用于解密 resume.vault）。')
+if (!VAULT_SECRET && !ACCOUNTS_VAULT_SECRET) {
+  console.error('缺少必需环境变量 RESUME_VAULT_SECRET（或 ACCOUNTS_VAULT_SECRET）。')
   process.exit(1)
 }
-if (PASSCODES.length === 0) {
-  console.error('缺少必需环境变量 RESUME_PASSCODES（访问密码，多个可用英文逗号分隔）。')
+if (OWNER_PASSCODES.length === 0 && RESUME_PASSCODES.length === 0) {
+  console.error('缺少访问密钥：请至少配置 OWNER_PASSCODES（私人空间主密钥）或 RESUME_PASSCODES（简历访客密钥）。')
   process.exit(1)
+}
+if (OWNER_PASSCODES.length === 0) {
+  console.warn('提示：未配置 OWNER_PASSCODES，当前仅允许简历访客访问，密码箱无法解锁。')
 }
 
 const TOKEN_SECRET =
   (process.env.TOKEN_SECRET || '').trim() ||
-  toBase64Url(await sha256Bytes(`resume-token:${VAULT_SECRET}`))
+  toBase64Url(await sha256Bytes(`resume-token:${VAULT_SECRET || ACCOUNTS_VAULT_SECRET}`))
 
 // Sliding-window failed-attempt limiter per client IP
 const failedAttempts = new Map()
@@ -115,18 +134,62 @@ function clearFailures(ip) {
   failedAttempts.delete(ip)
 }
 
-// Auto-reloading decrypted vault cache keyed by file mtimeMs & size
-let cachedVault = null
+// Auto-reloading decrypted vault caches keyed by file mtimeMs & size
+let cachedResumeVault = null
+let cachedAccountVault = null
 
-async function getUnpackedVault() {
+async function getUnpackedResumeVault() {
   const stat = await fs.stat(VAULT_PATH)
-  if (cachedVault && cachedVault.mtimeMs === stat.mtimeMs && cachedVault.size === stat.size) {
-    return cachedVault.data
+  if (cachedResumeVault && cachedResumeVault.mtimeMs === stat.mtimeMs && cachedResumeVault.size === stat.size) {
+    return cachedResumeVault.data
   }
   const raw = await fs.readFile(VAULT_PATH)
-  const data = await unpackVault(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength), VAULT_SECRET)
-  cachedVault = { mtimeMs: stat.mtimeMs, size: stat.size, data }
+  const data = await unpackVault(
+    new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
+    VAULT_SECRET
+  )
+  cachedResumeVault = { mtimeMs: stat.mtimeMs, size: stat.size, data }
   return data
+}
+
+async function getUnpackedAccountVault() {
+  let stat
+  try {
+    stat = await fs.stat(ACCOUNTS_VAULT_PATH)
+  } catch {
+    return { version: 1, updatedAt: '', items: [] }
+  }
+
+  if (cachedAccountVault && cachedAccountVault.mtimeMs === stat.mtimeMs && cachedAccountVault.size === stat.size) {
+    return cachedAccountVault.data
+  }
+
+  const raw = await fs.readFile(ACCOUNTS_VAULT_PATH)
+  const unpacked = await unpackPasswordVault(
+    new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
+    ACCOUNTS_VAULT_SECRET
+  )
+  const sanitized = sanitizeAccountVaultData(unpacked.vault)
+  cachedAccountVault = { mtimeMs: stat.mtimeMs, size: stat.size, data: sanitized }
+  return sanitized
+}
+
+async function saveEncryptedAccountVault(rawVault) {
+  const sanitized = sanitizeAccountVaultData(rawVault)
+  const encryptedBytes = await packPasswordVault({
+    vault: sanitized,
+    secret: ACCOUNTS_VAULT_SECRET,
+    iterations: WORKER_SAFE_PBKDF2_ITERATIONS
+  })
+
+  await fs.mkdir(path.dirname(ACCOUNTS_VAULT_PATH), { recursive: true })
+  const tmpPath = `${ACCOUNTS_VAULT_PATH}.${crypto.randomBytes(4).toString('hex')}.tmp`
+  await fs.writeFile(tmpPath, encryptedBytes)
+  await fs.rename(tmpPath, ACCOUNTS_VAULT_PATH)
+
+  const stat = await fs.stat(ACCOUNTS_VAULT_PATH)
+  cachedAccountVault = { mtimeMs: stat.mtimeMs, size: stat.size, data: sanitized }
+  return sanitized
 }
 
 function applySecurityAndCorsHeaders(req, res) {
@@ -156,10 +219,9 @@ function sendJson(res, statusCode, payload, extraHeaders = {}) {
   res.end(JSON.stringify(payload))
 }
 
-async function readJsonBody(req) {
+async function readJsonBody(req, maxBytes = 16 * 1024) {
   const chunks = []
   let total = 0
-  const maxBytes = 16 * 1024
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
     total += buf.length
@@ -174,6 +236,16 @@ function sanitizePdfFilename(raw) {
   const cleaned = String(raw || 'resume.pdf').trim().replace(/[\\/:*?"<>|\r\n]/g, '_')
   if (!cleaned) return 'resume.pdf'
   return cleaned.toLowerCase().endsWith('.pdf') ? cleaned : `${cleaned}.pdf`
+}
+
+function parseTarget(raw) {
+  if (raw === 'space' || raw === 'vault' || raw === 'resume') return raw
+  return 'resume'
+}
+
+function extractBearerToken(req) {
+  const auth = req.headers.authorization || ''
+  return auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
 }
 
 const server = http.createServer(async (req, res) => {
@@ -194,12 +266,29 @@ const server = http.createServer(async (req, res) => {
   const pathname = url.pathname.replace(/\/+$/, '') || '/'
 
   if (pathname === '/health' && req.method === 'GET') {
+    let hasResumeVault = false
+    let hasAccountsVault = false
     try {
       await fs.access(VAULT_PATH)
-      sendJson(res, 200, { ok: true, mode: 'remote' })
+      hasResumeVault = true
     } catch {
-      sendJson(res, 503, { ok: false, error: '服务端尚未放置 resume.vault 加密包。' })
+      hasResumeVault = false
     }
+    try {
+      await fs.access(ACCOUNTS_VAULT_PATH)
+      hasAccountsVault = true
+    } catch {
+      hasAccountsVault = false
+    }
+    sendJson(res, hasResumeVault || OWNER_PASSCODES.length > 0 ? 200 : 503, {
+      ok: hasResumeVault || OWNER_PASSCODES.length > 0,
+      mode: 'remote',
+      hasData: hasResumeVault,
+      hasVaultData: hasAccountsVault,
+      vaultWritable: ACCOUNTS_VAULT_SECRET.length >= 8,
+      hasOwnerPasscode: OWNER_PASSCODES.length > 0,
+      hasResumePasscode: RESUME_PASSCODES.length > 0
+    })
     return
   }
 
@@ -225,22 +314,63 @@ const server = http.createServer(async (req, res) => {
     }
 
     const password = typeof body?.password === 'string' ? body.password : ''
-    const matched = await verifyPasscode(password, PASSCODES)
-    if (!matched) {
+    const target = parseTarget(body?.target)
+
+    const [ownerMatched, resumeMatched] = await Promise.all([
+      verifyPasscode(password, OWNER_PASSCODES),
+      verifyPasscode(password, RESUME_PASSCODES)
+    ])
+
+    const scope = ownerMatched ? 'owner' : resumeMatched ? 'resume' : null
+    if (!scope) {
       recordFailure(ip)
-      sendJson(res, 401, { error: '访问密码不正确，请重试。' })
+      sendJson(res, 401, { error: '访问密钥不正确，请重试。' })
       return
     }
 
     clearFailures(ip)
 
+    if (target === 'vault' && scope !== 'owner') {
+      sendJson(res, 403, {
+        error: '当前输入的是简历访客密钥，无权访问密码箱，请输入私人空间主密钥。',
+        scope: 'resume',
+        requiredScope: 'owner'
+      })
+      return
+    }
+
+    const permissions = scope === 'owner' ? ['space', 'vault', 'resume'] : ['resume']
+    const vaultWritable = scope === 'owner' && ACCOUNTS_VAULT_SECRET.length >= 8
+
+    let ownerToken
+    let accountVault
+    let vaultError
+    if (scope === 'owner') {
+      const ownerTokenPayload = await signOwnerToken(TOKEN_SECRET, TOKEN_TTL_SEC)
+      ownerToken = ownerTokenPayload.token
+      try {
+        accountVault = await getUnpackedAccountVault()
+      } catch (err) {
+        console.error('解包 accounts.vault 失败：', err)
+        accountVault = { version: 1, updatedAt: '', items: [] }
+        vaultError = '服务端读取密码箱加密包失败，请检查 ACCOUNTS_VAULT_SECRET 配置。'
+      }
+    }
+
     try {
-      const vault = await getUnpackedVault()
+      const vault = await getUnpackedResumeVault()
       const hasPdf = Boolean(vault.pdfBytes && vault.pdfBytes.length > 0)
       const pdfFileName = sanitizePdfFilename(vault.pdfFileName || vault.resume?.pdfFileName)
-      const tokenPayload = hasPdf ? await signPdfToken(TOKEN_SECRET, PDF_TOKEN_TTL_SEC) : null
+      const tokenPayload = hasPdf ? await signPdfToken(TOKEN_SECRET, TOKEN_TTL_SEC) : null
 
       sendJson(res, 200, {
+        scope,
+        permissions,
+        vaultReady: scope === 'owner',
+        vaultWritable,
+        ...(ownerToken ? { ownerToken } : {}),
+        ...(accountVault ? { vault: accountVault } : {}),
+        ...(vaultError ? { vaultError } : {}),
         resume: vault.resume,
         hasPdf,
         pdfFileName,
@@ -250,22 +380,88 @@ const server = http.createServer(async (req, res) => {
       })
     } catch (err) {
       console.error('解包 resume.vault 失败：', err)
+      if (scope === 'owner' && target !== 'resume') {
+        sendJson(res, 200, {
+          scope: 'owner',
+          permissions,
+          vaultReady: true,
+          vaultWritable,
+          ...(ownerToken ? { ownerToken } : {}),
+          ...(accountVault ? { vault: accountVault } : {}),
+          ...(vaultError ? { vaultError } : {}),
+          resume: null,
+          resumeError: '暂未读取到 resume.vault 加密包，个人简历栏目暂不可用。',
+          hasPdf: false,
+          pdfFileName: 'resume.pdf'
+        })
+        return
+      }
       sendJson(res, 500, { error: '服务端读取简历加密包失败，请检查密钥与文件配置。' })
     }
     return
   }
 
-  if (pathname === '/pdf' && req.method === 'GET') {
-    const auth = req.headers.authorization || ''
-    const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
-    const valid = await verifyPdfToken(token, TOKEN_SECRET)
+  if (pathname === '/vault' && req.method === 'GET') {
+    const token = extractBearerToken(req)
+    const valid = await verifyOwnerToken(token, TOKEN_SECRET)
     if (!valid) {
-      sendJson(res, 401, { error: 'PDF 访问凭证无效或已过期，请重新输入密码解锁。' })
+      sendJson(res, 401, { error: '密码箱访问凭证无效或已过期，请重新输入主密钥解锁。' })
       return
     }
 
     try {
-      const vault = await getUnpackedVault()
+      const vault = await getUnpackedAccountVault()
+      sendJson(res, 200, {
+        ok: true,
+        vault,
+        writable: ACCOUNTS_VAULT_SECRET.length >= 8
+      })
+    } catch (err) {
+      console.error('读取密码箱失败：', err)
+      sendJson(res, 500, { error: '读取密码箱加密包失败。' })
+    }
+    return
+  }
+
+  if (pathname === '/vault/save' && req.method === 'POST') {
+    const token = extractBearerToken(req)
+    const valid = await verifyOwnerToken(token, TOKEN_SECRET)
+    if (!valid) {
+      sendJson(res, 401, { error: '密码箱写入凭证无效或已过期，请重新输入主密钥解锁。' })
+      return
+    }
+
+    let body
+    try {
+      body = await readJsonBody(req, 512 * 1024)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '无效的 JSON 请求体。'
+      sendJson(res, 400, { error: message })
+      return
+    }
+
+    try {
+      const rawVault =
+        body?.vault && typeof body.vault === 'object' ? body.vault : { items: body?.items }
+      const saved = await saveEncryptedAccountVault(rawVault)
+      sendJson(res, 200, { ok: true, vault: saved, writable: true })
+    } catch (err) {
+      console.error('加密保存密码箱失败：', err)
+      sendJson(res, 500, { error: '加密并保存密码箱失败。' })
+    }
+    return
+  }
+
+  if (pathname === '/pdf' && req.method === 'GET') {
+    const token = extractBearerToken(req)
+    const valid = await verifyPdfToken(token, TOKEN_SECRET)
+    if (!valid) {
+      sendJson(res, 401, { error: 'PDF 访问凭证无效或已过期，请重新输入密钥解锁。' })
+      return
+    }
+
+    try {
+      const vault = await getUnpackedResumeVault()
       if (!vault.pdfBytes || vault.pdfBytes.length === 0) {
         sendJson(res, 404, { error: '当前简历加密包中未包含 PDF 文件。' })
         return
@@ -291,7 +487,8 @@ const server = http.createServer(async (req, res) => {
 })
 
 server.listen(PORT, HOST, () => {
-  console.log(`Resume auth server listening on http://${HOST}:${PORT}`)
-  console.log(`Vault path: ${VAULT_PATH}`)
+  console.log(`Private space & resume auth server listening on http://${HOST}:${PORT}`)
+  console.log(`Resume vault path: ${VAULT_PATH}`)
+  console.log(`Accounts vault path: ${ACCOUNTS_VAULT_PATH}`)
   console.log(`Allowed origins: ${[...ALLOWED_ORIGINS].join(', ')}`)
 })

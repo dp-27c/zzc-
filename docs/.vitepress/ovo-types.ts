@@ -14,6 +14,18 @@ export interface OvoWorkTag {
   subcategoryIds: string[]
 }
 
+export type OvoHypeLevel = 'must' | 'high' | 'watch'
+
+export const ovoHypeLabels: Record<OvoHypeLevel, string> = {
+  must: '必看/必玩',
+  high: '高期待',
+  watch: '观望'
+}
+
+export function isOvoHypeLevel(value: unknown): value is OvoHypeLevel {
+  return value === 'must' || value === 'high' || value === 'watch'
+}
+
 export interface OvoWork {
   id: string
   title: string
@@ -21,6 +33,11 @@ export interface OvoWork {
   images: string[]
   note?: string
   tags: OvoWorkTag[]
+  anticipated?: boolean
+  expectedRelease?: string
+  hypeLevel?: OvoHypeLevel
+  prequelWorkId?: string
+  prequelTitle?: string
   createdAt: string
   updatedAt: string
 }
@@ -222,6 +239,23 @@ export function normalizeOvoWork(raw: unknown, categories: OvoCategory[]): OvoWo
       ? obj.note.replace(/\r\n/g, '\n').trim()
       : undefined
   const tags = normalizeOvoWorkTags(obj.tags, categories)
+  const anticipated = obj.anticipated === true
+  const expectedRelease =
+    anticipated && typeof obj.expectedRelease === 'string' && obj.expectedRelease.trim()
+      ? obj.expectedRelease.trim().slice(0, 32)
+      : undefined
+  const hypeLevel =
+    anticipated && isOvoHypeLevel(obj.hypeLevel)
+      ? obj.hypeLevel
+      : undefined
+  const rawPrequelId =
+    typeof obj.prequelWorkId === 'string' && obj.prequelWorkId.trim() && obj.prequelWorkId.trim() !== id
+      ? obj.prequelWorkId.trim()
+      : undefined
+  const prequelTitle =
+    typeof obj.prequelTitle === 'string' && obj.prequelTitle.trim()
+      ? obj.prequelTitle.trim().slice(0, 60)
+      : undefined
   const fallbackTime = formatOvoTimestamp()
   const createdAt =
     typeof obj.createdAt === 'string' && obj.createdAt.trim()
@@ -239,6 +273,11 @@ export function normalizeOvoWork(raw: unknown, categories: OvoCategory[]): OvoWo
     images,
     ...(note ? { note } : {}),
     tags,
+    ...(anticipated ? { anticipated: true } : {}),
+    ...(expectedRelease ? { expectedRelease } : {}),
+    ...(hypeLevel ? { hypeLevel } : {}),
+    ...(rawPrequelId ? { prequelWorkId: rawPrequelId } : {}),
+    ...(prequelTitle ? { prequelTitle } : {}),
     createdAt,
     updatedAt
   }
@@ -267,7 +306,22 @@ export function normalizeOvoData(raw: unknown): OvoData {
     }
   }
 
-  return { categories, works }
+  // Strip dangling prequelWorkId references while preserving display title
+  const validWorkMap = new Map(works.map(w => [w.id, w]))
+  const sanitizedWorks = works.map(work => {
+    if (!work.prequelWorkId) return work
+    const target = validWorkMap.get(work.prequelWorkId)
+    if (!target || target.id === work.id) {
+      const { prequelWorkId: _drop, ...rest } = work
+      return rest
+    }
+    if (!work.prequelTitle) {
+      return { ...work, prequelTitle: target.title }
+    }
+    return work
+  })
+
+  return { categories, works: sanitizedWorks }
 }
 
 export function isWorkUncategorized(work: OvoWork): boolean {

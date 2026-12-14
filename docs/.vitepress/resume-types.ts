@@ -94,8 +94,22 @@ export interface ResumeData {
   honors?: ResumeHonor[]
 }
 
+import type { VaultData } from './vault-types'
+
+export type PrivateAccessScope = 'owner' | 'resume'
+
+export type PrivateAccessTarget = 'space' | 'vault' | 'resume'
+
 export interface ResumeUnlockResponse {
-  resume: ResumeData
+  scope?: PrivateAccessScope
+  permissions?: PrivateAccessTarget[]
+  vaultReady?: boolean
+  vaultWritable?: boolean
+  ownerToken?: string
+  vault?: VaultData | null
+  vaultError?: string
+  resume?: ResumeData | null
+  resumeError?: string
   hasPdf: boolean
   pdfFileName: string
   pdfToken?: string
@@ -108,7 +122,13 @@ export interface ResumeHealthResponse {
   mode: 'local-dev' | 'remote'
   hasData?: boolean
   hasPdf?: boolean
+  hasVaultData?: boolean
+  vaultWritable?: boolean
+  hasOwnerPasscode?: boolean
+  hasResumePasscode?: boolean
   devHint?: string
+  ownerDevHint?: string
+  resumeDevHint?: string
 }
 
 const SAFE_EXTERNAL_PROTOCOLS = new Set(['https:', 'http:', 'mailto:'])

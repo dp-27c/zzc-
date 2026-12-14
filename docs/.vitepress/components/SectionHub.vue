@@ -9,6 +9,8 @@ export type HubIconName =
   | 'problem'
   | 'learn'
   | 'vp'
+  | 'vault'
+  | 'resume'
 
 export type HubTone = 'indigo' | 'teal' | 'amber' | 'rose'
 
@@ -48,10 +50,15 @@ withDefaults(
     :aria-label="title"
   >
     <header class="hub-header">
-      <div class="hub-eyebrow">{{ eyebrow }}</div>
-      <div class="hub-title-row">
-        <h1 class="hub-title">{{ title }}</h1>
-        <p v-if="subtitle" class="hub-subtitle">{{ subtitle }}</p>
+      <div class="hub-header-main">
+        <slot name="icon" />
+        <div class="hub-header-copy">
+          <div class="hub-eyebrow">{{ eyebrow }}</div>
+          <div class="hub-title-row">
+            <h1 class="hub-title">{{ title }}</h1>
+            <p v-if="subtitle" class="hub-subtitle">{{ subtitle }}</p>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -97,6 +104,18 @@ withDefaults(
               <!-- learn -->
               <svg v-else-if="item.icon === 'learn'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+              </svg>
+              <!-- vault -->
+              <svg v-else-if="item.icon === 'vault'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <circle cx="12" cy="12" r="3" />
+                <path d="M12 9V7.5M12 16.5V15M9 12H7.5M16.5 12H15" />
+              </svg>
+              <!-- resume -->
+              <svg v-else-if="item.icon === 'resume'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+                <path d="M14 3v5h5" />
+                <path d="M9 13h6M9 17h4" />
               </svg>
               <!-- vp -->
               <svg v-else viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -156,6 +175,16 @@ withDefaults(
 
 .hub-header {
   margin-bottom: 26px;
+}
+
+.hub-header-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.hub-header-copy {
+  min-width: 0;
 }
 
 .hub-eyebrow {
