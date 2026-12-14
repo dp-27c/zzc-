@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { withBase } from 'vitepress'
-import { isSafeResumeHref, type ResumeData, type ResumeLink } from '../resume-types'
+import {
+  isSafeResumeHref,
+  type PrivateAccessScope,
+  type ResumeData,
+  type ResumeLink
+} from '../resume-types'
 
 const props = defineProps<{
   resume: ResumeData
@@ -12,6 +17,8 @@ const props = defineProps<{
   pdfError: string
   updatedAt?: string
   isLocalDev?: boolean
+  accessScope?: PrivateAccessScope
+  showSpaceLink?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -141,12 +148,22 @@ onBeforeUnmount(() => {
     <!-- Top action bar (excluded from print) -->
     <div class="resume-toolbar resume-no-print" role="region" aria-label="简历操作栏">
       <div class="resume-toolbar-meta">
-        <span class="resume-lock-pill">已解锁访问</span>
+        <span class="resume-lock-pill">
+          {{ accessScope === 'owner' ? '主密钥已解锁' : '简历访客已解锁' }}
+        </span>
         <span v-if="isLocalDev" class="resume-dev-pill">本地私有草稿</span>
         <span v-if="displayUpdatedAt" class="resume-updated">更新于 {{ displayUpdatedAt }}</span>
       </div>
 
       <div class="resume-toolbar-actions">
+        <a
+          v-if="showSpaceLink"
+          :href="withBase('/private/')"
+          class="resume-btn resume-btn-secondary resume-btn-link"
+        >
+          返回私人空间
+        </a>
+
         <button
           v-if="hasPdf"
           type="button"
@@ -663,6 +680,15 @@ onBeforeUnmount(() => {
   border-color: var(--vp-c-divider);
   background: var(--vp-c-bg);
   color: var(--vp-c-text-1);
+}
+
+.resume-btn-link {
+  color: var(--vp-c-text-1) !important;
+  text-decoration: none !important;
+}
+
+.resume-btn-link:hover {
+  color: var(--vp-c-brand-1) !important;
 }
 
 .resume-btn-secondary:hover:not(:disabled) {

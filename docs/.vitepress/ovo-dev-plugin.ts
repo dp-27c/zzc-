@@ -7,6 +7,7 @@ import type { Plugin, ViteDevServer } from 'vite'
 import {
   createDefaultOvoCategories,
   formatOvoTimestamp,
+  isOvoHypeLevel,
   normalizeCategoryNameKey,
   normalizeOvoData,
   normalizeOvoWorkTags,
@@ -275,12 +276,12 @@ export function ovoDevPlugin(): Plugin {
             const name = typeof body.name === 'string' ? body.name.trim() : ''
             if (!name) throw new Error('请输入大类名称。')
             if (name.length > 24) throw new Error('大类名称请控制在 24 个字符以内。')
-            if (normalizeCategoryNameKey(name) === '未分类' || normalizeCategoryNameKey(name) === '综合') {
-              throw new Error('「综合」和「未分类」为系统保留标签名。')
+            const nameKey = normalizeCategoryNameKey(name)
+            if (nameKey === '未分类' || nameKey === '综合' || nameKey === '备受期待') {
+              throw new Error('「综合」、「备受期待」和「未分类」为系统保留标签名。')
             }
 
             const data = await readOvoFromDisk()
-            const nameKey = normalizeCategoryNameKey(name)
             if (data.categories.some(c => normalizeCategoryNameKey(c.name) === nameKey)) {
               throw new Error(`大类「${name}」已存在。`)
             }
@@ -312,8 +313,9 @@ export function ovoDevPlugin(): Plugin {
             if (!id) throw new Error('缺少大类 ID。')
             if (!name) throw new Error('大类名称不能为空。')
             if (name.length > 24) throw new Error('大类名称请控制在 24 个字符以内。')
-            if (normalizeCategoryNameKey(name) === '未分类' || normalizeCategoryNameKey(name) === '综合') {
-              throw new Error('「综合」和「未分类」为系统保留标签名。')
+            const nameKey = normalizeCategoryNameKey(name)
+            if (nameKey === '未分类' || nameKey === '综合' || nameKey === '备受期待') {
+              throw new Error('「综合」、「备受期待」和「未分类」为系统保留标签名。')
             }
 
             const data = await readOvoFromDisk()
@@ -323,7 +325,6 @@ export function ovoDevPlugin(): Plugin {
               return
             }
 
-            const nameKey = normalizeCategoryNameKey(name)
             if (data.categories.some(c => c.id !== id && normalizeCategoryNameKey(c.name) === nameKey)) {
               throw new Error(`大类「${name}」已存在。`)
             }
@@ -519,6 +520,11 @@ export function ovoDevPlugin(): Plugin {
               images?: unknown
               note?: unknown
               tags?: unknown
+              anticipated?: unknown
+              expectedRelease?: unknown
+              hypeLevel?: unknown
+              prequelWorkId?: unknown
+              prequelTitle?: unknown
             }>(req)
 
             const title = typeof body.title === 'string' ? body.title.trim() : ''
@@ -531,6 +537,23 @@ export function ovoDevPlugin(): Plugin {
                 ? body.note.replace(/\r\n/g, '\n').trim()
                 : undefined
             const tags = normalizeOvoWorkTags(body.tags, data.categories)
+            const anticipated = body.anticipated === true
+            const expectedRelease =
+              anticipated && typeof body.expectedRelease === 'string' && body.expectedRelease.trim()
+                ? body.expectedRelease.trim().slice(0, 32)
+                : undefined
+            const hypeLevel =
+              anticipated && isOvoHypeLevel(body.hypeLevel)
+                ? body.hypeLevel
+                : undefined
+            const prequelWorkId =
+              typeof body.prequelWorkId === 'string' && body.prequelWorkId.trim()
+                ? body.prequelWorkId.trim()
+                : undefined
+            const prequelTitle =
+              typeof body.prequelTitle === 'string' && body.prequelTitle.trim()
+                ? body.prequelTitle.trim().slice(0, 60)
+                : undefined
             const now = formatOvoTimestamp()
             const existingIds = new Set(data.works.map(w => w.id))
 
@@ -541,6 +564,11 @@ export function ovoDevPlugin(): Plugin {
               images,
               ...(note ? { note } : {}),
               tags,
+              ...(anticipated ? { anticipated: true } : {}),
+              ...(expectedRelease ? { expectedRelease } : {}),
+              ...(hypeLevel ? { hypeLevel } : {}),
+              ...(prequelWorkId ? { prequelWorkId } : {}),
+              ...(prequelTitle ? { prequelTitle } : {}),
               createdAt: now,
               updatedAt: now
             }
@@ -567,6 +595,11 @@ export function ovoDevPlugin(): Plugin {
               images?: unknown
               note?: unknown
               tags?: unknown
+              anticipated?: unknown
+              expectedRelease?: unknown
+              hypeLevel?: unknown
+              prequelWorkId?: unknown
+              prequelTitle?: unknown
             }>(req)
 
             const id = typeof body.id === 'string' ? body.id.trim() : ''
@@ -608,6 +641,45 @@ export function ovoDevPlugin(): Plugin {
                 ? normalizeOvoWorkTags(body.tags, data.categories)
                 : prev.tags
 
+            const nextAnticipated =
+              body.anticipated !== undefined ? body.anticipated === true : prev.anticipated === true
+
+            let nextExpectedRelease = nextAnticipated ? prev.expectedRelease : undefined
+            if (body.expectedRelease !== undefined) {
+              nextExpectedRelease =
+                nextAnticipated &&
+                typeof body.expectedRelease === 'string' &&
+                body.expectedRelease.trim()
+                  ? body.expectedRelease.trim().slice(0, 32)
+                  : undefined
+            }
+
+            let nextHypeLevel = nextAnticipated ? prev.hypeLevel : undefined
+            if (body.hypeLevel !== undefined) {
+              nextHypeLevel =
+                nextAnticipated && isOvoHypeLevel(body.hypeLevel)
+                  ? body.hypeLevel
+                  : undefined
+            }
+
+            let nextPrequelWorkId = prev.prequelWorkId
+            if (body.prequelWorkId !== undefined) {
+              nextPrequelWorkId =
+                typeof body.prequelWorkId === 'string' &&
+                body.prequelWorkId.trim() &&
+                body.prequelWorkId.trim() !== prev.id
+                  ? body.prequelWorkId.trim()
+                  : undefined
+            }
+
+            let nextPrequelTitle = prev.prequelTitle
+            if (body.prequelTitle !== undefined) {
+              nextPrequelTitle =
+                typeof body.prequelTitle === 'string' && body.prequelTitle.trim()
+                  ? body.prequelTitle.trim().slice(0, 60)
+                  : undefined
+            }
+
             const updated: OvoWork = {
               id: prev.id,
               title: nextTitle,
@@ -615,6 +687,11 @@ export function ovoDevPlugin(): Plugin {
               images: nextImages,
               ...(nextNote ? { note: nextNote } : {}),
               tags: nextTags,
+              ...(nextAnticipated ? { anticipated: true } : {}),
+              ...(nextExpectedRelease ? { expectedRelease: nextExpectedRelease } : {}),
+              ...(nextHypeLevel ? { hypeLevel: nextHypeLevel } : {}),
+              ...(nextPrequelWorkId ? { prequelWorkId: nextPrequelWorkId } : {}),
+              ...(nextPrequelTitle ? { prequelTitle: nextPrequelTitle } : {}),
               createdAt: prev.createdAt,
               updatedAt: formatOvoTimestamp()
             }

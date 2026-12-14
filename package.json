@@ -9,7 +9,8 @@
     "dev": "vitepress dev docs",
     "build": "vitepress build docs",
     "preview": "vitepress preview docs",
-    "resume:pack": "node scripts/resume-pack.mjs"
+    "resume:pack": "node scripts/resume-pack.mjs",
+    "vault:pack": "node scripts/vault-pack.mjs"
   },
   "devDependencies": {
     "markdown-it-mathjax3": "4.3.2",

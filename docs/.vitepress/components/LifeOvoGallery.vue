@@ -10,11 +10,13 @@ import {
   normalizeOvoData,
   normalizeOvoWorkTags,
   normalizeWorkImagesAndPoster,
+  ovoHypeLabels,
   sanitizePosterUrl,
   workMatchesMajor,
   workMatchesSub,
   type OvoCategory,
   type OvoData,
+  type OvoHypeLevel,
   type OvoSubcategory,
   type OvoWork,
   type OvoWorkTag
@@ -47,6 +49,7 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null
 const showCategories = ref(false)
 const showSubcategories = ref(false)
 const allSubsManuallyExpanded = ref(false)
+const anticipatedOnly = ref(false)
 const activeFilter = ref<ActiveFilter>({ type: 'all' })
 const searchQuery = ref('')
 
@@ -54,11 +57,20 @@ const searchQuery = ref('')
 const brokenPosterIds = ref<Set<string>>(new Set())
 
 // Native <dialog> refs
+const viewDialogRef = ref<HTMLDialogElement | null>(null)
+const viewShellRef = ref<HTMLElement | null>(null)
 const workDialogRef = ref<HTMLDialogElement | null>(null)
 const categoryDialogRef = ref<HTMLDialogElement | null>(null)
 const posterFileInputRef = ref<HTMLInputElement | null>(null)
 const workTitleInputRef = ref<HTMLInputElement | null>(null)
 const newMajorInputRef = ref<HTMLInputElement | null>(null)
+
+// Read-only card presentation dialog state (Scheme A revised)
+const viewingWorkId = ref<string | null>(null)
+const viewingImageIndex = ref(0)
+const returnToViewId = ref<string | null>(null)
+const graduatingWork = ref(false)
+let viewBackdropPressed = false
 
 // Work Add / Edit dialog state
 const editingWorkId = ref<string | null>(null)
@@ -68,6 +80,10 @@ const formImages = ref<string[]>([])
 const formImageUrlDraft = ref('')
 const formNote = ref('')
 const formTags = ref<OvoWorkTag[]>([])
+const formAnticipated = ref(false)
+const formExpectedRelease = ref('')
+const formHypeLevel = ref<OvoHypeLevel | ''>('')
+const formPrequelInput = ref('')
 const formError = ref('')
 const savingWork = ref(false)
 const uploadingPoster = ref(false)
@@ -99,7 +115,19 @@ const ovoData = computed<OvoData>(() => runtimeData.value ?? builtOvoDataRef.val
 const categories = computed<OvoCategory[]>(() => ovoData.value.categories)
 const works = computed<OvoWork[]>(() => ovoData.value.works)
 
+const anticipatedCount = computed(() =>
+  works.value.filter(work => work.anticipated === true).length
+)
+
+const scopedWorksForCounts = computed(() =>
+  anticipatedOnly.value ? works.value.filter(work => work.anticipated === true) : works.value
+)
+
 const uncategorizedCount = computed(() =>
+  scopedWorksForCounts.value.filter(work => isWorkUncategorized(work)).length
+)
+
+const totalUncategorizedCount = computed(() =>
   works.value.filter(work => isWorkUncategorized(work)).length
 )
 
@@ -116,10 +144,18 @@ function showToast(msg: string) {
 }
 
 function getMajorCount(categoryId: string): number {
-  return works.value.filter(work => workMatchesMajor(work, categoryId)).length
+  return scopedWorksForCounts.value.filter(work => workMatchesMajor(work, categoryId)).length
 }
 
 function getSubCount(categoryId: string, subcategoryId: string): number {
+  return scopedWorksForCounts.value.filter(work => workMatchesSub(work, categoryId, subcategoryId)).length
+}
+
+function getTotalMajorCount(categoryId: string): number {
+  return works.value.filter(work => workMatchesMajor(work, categoryId)).length
+}
+
+function getTotalSubCount(categoryId: string, subcategoryId: string): number {
   return works.value.filter(work => workMatchesSub(work, categoryId, subcategoryId)).length
 }
 
@@ -155,19 +191,36 @@ const activeMajorCategoryId = computed<string | null>(() => {
   return null
 })
 
-function shouldShowSubColumn(categoryId: string): boolean {
-  if (!showSubcategories.value) return false
+const visibleSubGroups = computed<OvoCategory[]>(() => {
+  if (!showSubcategories.value) return []
   if (activeMajorCategoryId.value) {
-    return activeMajorCategoryId.value === categoryId
+    const activeCat = getCategoryById(activeMajorCategoryId.value)
+    return activeCat ? [activeCat] : []
   }
-  return true
-}
+  return categories.value
+})
 
 function selectAll() {
+  anticipatedOnly.value = false
   activeFilter.value = { type: 'all' }
   if (!allSubsManuallyExpanded.value) {
     showSubcategories.value = false
   }
+}
+
+function selectAnticipated() {
+  if (!anticipatedOnly.value) {
+    anticipatedOnly.value = true
+    return
+  }
+  if (activeFilter.value.type !== 'all') {
+    activeFilter.value = { type: 'all' }
+    if (!allSubsManuallyExpanded.value) {
+      showSubcategories.value = false
+    }
+    return
+  }
+  anticipatedOnly.value = false
 }
 
 function selectMajor(categoryId: string) {
@@ -211,12 +264,21 @@ function toggleShowSubcategories() {
 
 const activeFilterLabel = computed(() => {
   const f = activeFilter.value
-  if (f.type === 'all') return '综合'
-  if (f.type === 'uncategorized') return '未分类'
-  const cat = getCategoryById(f.categoryId)
-  if (f.type === 'major') return cat?.name ?? '已选大类'
-  const sub = getSubcategoryById(f.categoryId, f.subcategoryId)
-  return `${cat?.name ?? ''} / ${sub?.name ?? ''}`
+  let categoryPart = ''
+  if (f.type === 'uncategorized') {
+    categoryPart = '未分类'
+  } else if (f.type === 'major') {
+    categoryPart = getCategoryById(f.categoryId)?.name ?? '已选大类'
+  } else if (f.type === 'sub') {
+    const cat = getCategoryById(f.categoryId)
+    const sub = getSubcategoryById(f.categoryId, f.subcategoryId)
+    categoryPart = `${cat?.name ?? ''} / ${sub?.name ?? ''}`
+  }
+
+  if (anticipatedOnly.value) {
+    return categoryPart ? `★ 备受期待 · ${categoryPart}` : '★ 备受期待'
+  }
+  return categoryPart || '综合'
 })
 
 const filteredWorks = computed(() => {
@@ -224,6 +286,7 @@ const filteredWorks = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
 
   return works.value.filter(work => {
+    if (anticipatedOnly.value && !work.anticipated) return false
     if (f.type === 'uncategorized' && !isWorkUncategorized(work)) return false
     if (f.type === 'major' && !workMatchesMajor(work, f.categoryId)) return false
     if (f.type === 'sub' && !workMatchesSub(work, f.categoryId, f.subcategoryId)) return false
@@ -239,7 +302,7 @@ const filteredWorks = computed(() => {
           return [cat.name, ...subNames]
         })
         .join(' ')
-      const haystack = `${work.title}\n${work.note ?? ''}\n${tagNames}`.toLowerCase()
+      const haystack = `${work.title}\n${work.note ?? ''}\n${work.expectedRelease ?? ''}\n${work.prequelTitle ?? ''}\n${tagNames}`.toLowerCase()
       if (!haystack.includes(q)) return false
     }
     return true
@@ -364,6 +427,7 @@ function attachClosedByFallback(dialog: HTMLDialogElement | null) {
 }
 
 onMounted(async () => {
+  attachClosedByFallback(viewDialogRef.value)
   attachClosedByFallback(workDialogRef.value)
   attachClosedByFallback(categoryDialogRef.value)
 
@@ -406,6 +470,185 @@ onBeforeUnmount(() => {
   for (const fn of cleanups) fn()
 })
 
+// ---------------- Work Read-Only Presentation Dialog (Scheme A Revised) ----------------
+
+const viewingWork = computed<OvoWork | null>(() => {
+  if (!viewingWorkId.value) return null
+  return works.value.find(w => w.id === viewingWorkId.value) ?? null
+})
+
+const viewingImages = computed<string[]>(() => {
+  if (!viewingWork.value) return []
+  return normalizeWorkImagesAndPoster(viewingWork.value.images, viewingWork.value.poster).images
+})
+
+const viewingActiveImage = computed<string>(() => {
+  const imgs = viewingImages.value
+  if (!imgs.length) return ''
+  const idx = Math.min(Math.max(0, viewingImageIndex.value), imgs.length - 1)
+  return imgs[idx]
+})
+
+const viewingResolvedTags = computed(() => {
+  if (!viewingWork.value) return []
+  return viewingWork.value.tags
+    .map(tag => {
+      const cat = getCategoryById(tag.categoryId)
+      if (!cat) return null
+      const subcategories = tag.subcategoryIds
+        .map(sid => cat.subcategories.find(s => s.id === sid))
+        .filter((s): s is OvoSubcategory => Boolean(s))
+      return {
+        categoryId: cat.id,
+        categoryName: cat.name,
+        subcategories
+      }
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
+})
+
+function formatShortDate(timestamp: string): string {
+  const trimmed = timestamp.trim()
+  return trimmed.length >= 10 ? trimmed.slice(0, 10) : trimmed
+}
+
+async function openViewWorkModal(work: OvoWork) {
+  viewingWorkId.value = work.id
+  const { images, poster } = normalizeWorkImagesAndPoster(work.images, work.poster)
+  const coverIdx = poster ? images.indexOf(poster) : 0
+  viewingImageIndex.value = coverIdx >= 0 ? coverIdx : 0
+  await nextTick()
+  if (viewDialogRef.value && !viewDialogRef.value.open) {
+    viewDialogRef.value.showModal()
+  }
+}
+
+function closeViewModal() {
+  if (viewDialogRef.value?.open) {
+    viewDialogRef.value.close()
+  }
+}
+
+function onViewDialogClose() {
+  if (viewDialogRef.value) {
+    viewDialogRef.value.returnValue = ''
+  }
+  viewBackdropPressed = false
+  viewingWorkId.value = null
+  viewingImageIndex.value = 0
+}
+
+function onViewPointerDown(e: PointerEvent) {
+  viewBackdropPressed = e.target === viewDialogRef.value || e.target === viewShellRef.value
+}
+
+function onViewPointerUp(e: PointerEvent) {
+  if (
+    viewBackdropPressed &&
+    (e.target === viewDialogRef.value || e.target === viewShellRef.value)
+  ) {
+    closeViewModal()
+  }
+  viewBackdropPressed = false
+}
+
+function stepViewingImage(delta: number) {
+  const len = viewingImages.value.length
+  if (len <= 1) return
+  viewingImageIndex.value = (viewingImageIndex.value + delta + len) % len
+}
+
+function selectViewingImage(index: number) {
+  if (index >= 0 && index < viewingImages.value.length) {
+    viewingImageIndex.value = index
+  }
+}
+
+function onViewDialogKeydown(e: KeyboardEvent) {
+  if (viewingImages.value.length <= 1) return
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault()
+    stepViewingImage(-1)
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault()
+    stepViewingImage(1)
+  }
+}
+
+const viewingPrequelWork = computed<OvoWork | null>(() => {
+  const w = viewingWork.value
+  if (!w?.prequelWorkId) return null
+  return works.value.find(item => item.id === w.prequelWorkId) ?? null
+})
+
+const viewingLinkedSequels = computed<OvoWork[]>(() => {
+  const w = viewingWork.value
+  if (!w) return []
+  return works.value.filter(item => item.id !== w.id && item.prequelWorkId === w.id)
+})
+
+const prequelCandidates = computed<OvoWork[]>(() =>
+  works.value.filter(w => w.id !== editingWorkId.value)
+)
+
+function jumpToWorkInView(target: OvoWork) {
+  viewingWorkId.value = target.id
+  const { images, poster } = normalizeWorkImagesAndPoster(target.images, target.poster)
+  const coverIdx = poster ? images.indexOf(poster) : 0
+  viewingImageIndex.value = coverIdx >= 0 ? coverIdx : 0
+}
+
+async function graduateViewingWork() {
+  const target = viewingWork.value
+  if (!target || !target.anticipated || graduatingWork.value) return
+  pageError.value = ''
+
+  if (!localFsMode.value) {
+    const now = formatOvoTimestamp()
+    const nextWorks = works.value.map(w => {
+      if (w.id !== target.id) return w
+      const { anticipated: _a, expectedRelease: _e, hypeLevel: _h, ...rest } = w
+      return { ...rest, updatedAt: now }
+    })
+    applyDataUpdate({ categories: categories.value, works: nextWorks })
+    showToast(`「${target.title}」已移入正式收藏`)
+    return
+  }
+
+  graduatingWork.value = true
+  try {
+    const res = await fetch(apiUrl('work/update'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: target.id,
+        anticipated: false,
+        expectedRelease: '',
+        hypeLevel: ''
+      })
+    })
+    const payload = (await res.json()) as { ok?: boolean; data?: OvoData; error?: string }
+    if (!res.ok || !payload.ok || !payload.data) {
+      throw new Error(payload.error || '移入正式收藏失败。')
+    }
+    applyDataUpdate(payload.data)
+    showToast(`「${target.title}」已移入正式收藏`)
+  } catch (err) {
+    pageError.value = err instanceof Error ? err.message : '移入正式收藏失败。'
+  } finally {
+    graduatingWork.value = false
+  }
+}
+
+async function openEditFromView() {
+  const target = viewingWork.value
+  if (!target) return
+  returnToViewId.value = target.id
+  closeViewModal()
+  await nextTick()
+  await openEditWorkModal(target)
+}
+
 // ---------------- Work Add / Edit & Tag Operations ----------------
 
 function cloneTags(tags: OvoWorkTag[]): OvoWorkTag[] {
@@ -424,6 +667,7 @@ function getDefaultTagsForNewWork(): OvoWorkTag[] {
 }
 
 async function openCreateWorkModal() {
+  returnToViewId.value = null
   editingWorkId.value = null
   formTitle.value = ''
   formPoster.value = ''
@@ -431,6 +675,10 @@ async function openCreateWorkModal() {
   formImageUrlDraft.value = ''
   formNote.value = ''
   formTags.value = getDefaultTagsForNewWork()
+  formAnticipated.value = anticipatedOnly.value
+  formExpectedRelease.value = ''
+  formHypeLevel.value = ''
+  formPrequelInput.value = ''
   formError.value = ''
   confirmDeleteWork.value = false
   quickNewMajorOpen.value = false
@@ -450,6 +698,13 @@ async function openEditWorkModal(work: OvoWork) {
   formImageUrlDraft.value = ''
   formNote.value = work.note ?? ''
   formTags.value = cloneTags(work.tags)
+  formAnticipated.value = work.anticipated === true
+  formExpectedRelease.value = work.expectedRelease ?? ''
+  formHypeLevel.value = work.hypeLevel ?? ''
+  const linkedPrequel = work.prequelWorkId
+    ? works.value.find(w => w.id === work.prequelWorkId)
+    : undefined
+  formPrequelInput.value = linkedPrequel?.title ?? work.prequelTitle ?? ''
   formError.value = ''
   confirmDeleteWork.value = false
   quickNewMajorOpen.value = false
@@ -473,6 +728,17 @@ function onWorkDialogClose() {
   confirmDeleteWork.value = false
   dragOverPoster.value = false
   formError.value = ''
+
+  const backId = returnToViewId.value
+  returnToViewId.value = null
+  if (backId) {
+    const refreshed = works.value.find(w => w.id === backId)
+    if (refreshed) {
+      nextTick(() => {
+        openViewWorkModal(refreshed)
+      })
+    }
+  }
 }
 
 function formHasMajor(categoryId: string): boolean {
@@ -755,24 +1021,47 @@ async function submitWorkForm() {
 
   const note = formNote.value.replace(/\r\n/g, '\n').trim()
   const tags = normalizeOvoWorkTags(formTags.value, categories.value)
+  const anticipated = formAnticipated.value === true
+  const expectedRelease =
+    anticipated && formExpectedRelease.value.trim()
+      ? formExpectedRelease.value.trim().slice(0, 32)
+      : undefined
+  const hypeLevel: OvoHypeLevel | undefined =
+    anticipated && formHypeLevel.value ? formHypeLevel.value : undefined
+
+  const rawPrequel = formPrequelInput.value.trim().slice(0, 60)
+  const matchedPrequel = rawPrequel
+    ? works.value.find(
+        w =>
+          w.id !== editingWorkId.value &&
+          normalizeCategoryNameKey(w.title) === normalizeCategoryNameKey(rawPrequel)
+      )
+    : undefined
+  const prequelWorkId = matchedPrequel?.id
+  const prequelTitle = matchedPrequel ? matchedPrequel.title : rawPrequel || undefined
 
   if (!localFsMode.value) {
     const now = formatOvoTimestamp()
     if (editingWorkId.value) {
       const targetId = editingWorkId.value
-      const nextWorks = works.value.map(w =>
-        w.id === targetId
-          ? {
-              ...w,
-              title,
-              poster,
-              images,
-              ...(note ? { note } : { note: undefined }),
-              tags,
-              updatedAt: now
-            }
-          : w
-      )
+      const nextWorks = works.value.map(w => {
+        if (w.id !== targetId) return w
+        return {
+          id: w.id,
+          title,
+          poster,
+          images,
+          ...(note ? { note } : {}),
+          tags,
+          ...(anticipated ? { anticipated: true } : {}),
+          ...(expectedRelease ? { expectedRelease } : {}),
+          ...(hypeLevel ? { hypeLevel } : {}),
+          ...(prequelWorkId ? { prequelWorkId } : {}),
+          ...(prequelTitle ? { prequelTitle } : {}),
+          createdAt: w.createdAt,
+          updatedAt: now
+        }
+      })
       applyDataUpdate({ categories: categories.value, works: nextWorks })
       clearBrokenPoster(targetId)
       showToast(`已更新「${title}」`)
@@ -784,6 +1073,11 @@ async function submitWorkForm() {
         images,
         ...(note ? { note } : {}),
         tags,
+        ...(anticipated ? { anticipated: true } : {}),
+        ...(expectedRelease ? { expectedRelease } : {}),
+        ...(hypeLevel ? { hypeLevel } : {}),
+        ...(prequelWorkId ? { prequelWorkId } : {}),
+        ...(prequelTitle ? { prequelTitle } : {}),
         createdAt: now,
         updatedAt: now
       }
@@ -798,9 +1092,21 @@ async function submitWorkForm() {
   try {
     const isEdit = Boolean(editingWorkId.value)
     const endpoint = isEdit ? 'work/update' : 'work/create'
+    const commonPayload = {
+      title,
+      poster,
+      images,
+      note,
+      tags,
+      anticipated,
+      expectedRelease: expectedRelease ?? '',
+      hypeLevel: hypeLevel ?? '',
+      prequelWorkId: prequelWorkId ?? '',
+      prequelTitle: prequelTitle ?? ''
+    }
     const payloadBody = isEdit
-      ? { id: editingWorkId.value, title, poster, images, note, tags }
-      : { title, poster, images, note, tags }
+      ? { id: editingWorkId.value, ...commonPayload }
+      : commonPayload
 
     const res = await fetch(apiUrl(endpoint), {
       method: 'POST',
@@ -831,6 +1137,7 @@ async function deleteCurrentWork() {
   const targetTitle = formTitle.value.trim()
 
   if (!localFsMode.value) {
+    returnToViewId.value = null
     const nextWorks = works.value.filter(w => w.id !== targetId)
     applyDataUpdate({ categories: categories.value, works: nextWorks })
     closeWorkModal()
@@ -849,6 +1156,7 @@ async function deleteCurrentWork() {
     if (!res.ok || !payload.ok || !payload.data) {
       throw new Error(payload.error || '删除作品失败。')
     }
+    returnToViewId.value = null
     applyDataUpdate(payload.data)
     closeWorkModal()
     showToast(`已删除「${targetTitle}」`)
@@ -906,8 +1214,8 @@ async function createMajorCategory(
     return null
   }
   const key = normalizeCategoryNameKey(name)
-  if (key === '综合' || key === '未分类') {
-    onError('「综合」和「未分类」为系统保留标签名。')
+  if (key === '综合' || key === '未分类' || key === '备受期待') {
+    onError('「综合」、「备受期待」和「未分类」为系统保留标签名。')
     return null
   }
   if (categories.value.some(c => normalizeCategoryNameKey(c.name) === key)) {
@@ -985,8 +1293,8 @@ async function saveRenameMajor(cat: OvoCategory) {
     return
   }
   const key = normalizeCategoryNameKey(name)
-  if (key === '综合' || key === '未分类') {
-    catModalError.value = '「综合」和「未分类」为系统保留标签名。'
+  if (key === '综合' || key === '未分类' || key === '备受期待') {
+    catModalError.value = '「综合」、「备受期待」和「未分类」为系统保留标签名。'
     return
   }
   if (categories.value.some(c => c.id !== cat.id && normalizeCategoryNameKey(c.name) === key)) {
@@ -1273,12 +1581,24 @@ function exportOvoJson() {
           <button
             type="button"
             class="tag-rect tag-major tag-all"
-            :class="{ active: activeFilter.type === 'all' }"
-            :aria-pressed="activeFilter.type === 'all'"
+            :class="{ active: !anticipatedOnly && activeFilter.type === 'all' }"
+            :aria-pressed="!anticipatedOnly && activeFilter.type === 'all'"
             @click="selectAll"
           >
             <span class="tag-label">综合</span>
             <span class="tag-count">{{ works.length }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="tag-rect tag-major tag-anticipated"
+            :class="{ active: anticipatedOnly }"
+            :aria-pressed="anticipatedOnly"
+            title="筛选尚未上映或发售的后续作品 / 备受期待作品，可与大类和小类叠加"
+            @click="selectAnticipated"
+          >
+            <span class="tag-label">★ 备受期待</span>
+            <span class="tag-count">{{ anticipatedCount }}</span>
           </button>
 
           <button
@@ -1353,87 +1673,103 @@ function exportOvoJson() {
         id="ovo-major-drawer"
         class="filter-drawer"
       >
-        <div class="category-matrix" :class="{ 'has-sub-layer': showSubcategories }">
-          <div
+        <div class="major-row">
+          <button
             v-for="cat in categories"
             :key="cat.id"
-            class="category-column"
+            type="button"
+            class="tag-rect tag-major"
+            :class="{
+              active: isMajorSelected(cat.id),
+              'has-active-sub': isMajorAncestorOfSelectedSub(cat.id)
+            }"
+            :aria-pressed="isMajorSelected(cat.id)"
+            @click="selectMajor(cat.id)"
           >
-            <button
-              type="button"
-              class="tag-rect tag-major"
-              :class="{
-                active: isMajorSelected(cat.id),
-                'has-active-sub': isMajorAncestorOfSelectedSub(cat.id)
-              }"
-              :aria-pressed="isMajorSelected(cat.id)"
-              @click="selectMajor(cat.id)"
-            >
-              <span class="tag-label">{{ cat.name }}</span>
-              <span class="tag-count">{{ getMajorCount(cat.id) }}</span>
-            </button>
-
-            <!-- 二级展开：选定大类时仅展开该大类对应小类；未选定大类时整合展示全部小类 -->
-            <div v-if="shouldShowSubColumn(cat.id)" class="sub-column">
-              <template v-if="cat.subcategories.length > 0">
-                <div
-                  v-for="(sub, idx) in cat.subcategories"
-                  :key="sub.id"
-                  class="sub-slot"
-                >
-                  <hr v-if="idx > 0" class="sub-dashed-divider" aria-hidden="true" />
-                  <button
-                    type="button"
-                    class="tag-rect tag-sub"
-                    :class="{ active: isSubSelected(cat.id, sub.id) }"
-                    :aria-pressed="isSubSelected(cat.id, sub.id)"
-                    @click="selectSub(cat.id, sub.id)"
-                  >
-                    <span class="tag-label">{{ sub.name }}</span>
-                    <span class="tag-count">{{ getSubCount(cat.id, sub.id) }}</span>
-                  </button>
-                </div>
-              </template>
-              <span v-else class="sub-empty-label">暂无小类</span>
-            </div>
-          </div>
+            <span class="tag-label">{{ cat.name }}</span>
+            <span class="tag-count">{{ getMajorCount(cat.id) }}</span>
+          </button>
 
           <!-- 未分类独立标签 -->
-          <div class="category-column category-column-uncat">
-            <button
-              type="button"
-              class="tag-rect tag-major tag-uncategorized"
-              :class="{ active: activeFilter.type === 'uncategorized' }"
-              :aria-pressed="activeFilter.type === 'uncategorized'"
-              @click="selectUncategorized"
-            >
-              <span class="tag-label">未分类</span>
-              <span class="tag-count">{{ uncategorizedCount }}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            class="tag-rect tag-major tag-uncategorized"
+            :class="{ active: activeFilter.type === 'uncategorized' }"
+            :aria-pressed="activeFilter.type === 'uncategorized'"
+            @click="selectUncategorized"
+          >
+            <span class="tag-label">未分类</span>
+            <span class="tag-count">{{ uncategorizedCount }}</span>
+          </button>
 
           <!-- 二级展开控制按钮 -->
-          <div class="sub-expand-slot">
+          <button
+            type="button"
+            class="expand-rect-btn expand-sub-btn"
+            :class="{ 'is-open': showSubcategories }"
+            :aria-expanded="showSubcategories"
+            :title="hasAnySubcategories ? undefined : '当前暂无小类，可在管理分类中添加'"
+            @click="toggleShowSubcategories"
+          >
+            <span>{{ showSubcategories ? '收起小类' : '展开小类' }}</span>
+            <svg class="chevron-icon" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+              <path
+                d="M2.25 4.25 6 8l3.75-3.75"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <!-- 二级展开：铺满整行的横向流式小类区（选大类时仅显该大类小类；未选大类时按大类分横行整合展示） -->
+        <div v-if="showSubcategories && visibleSubGroups.length > 0" class="sub-tray">
+          <div
+            v-for="(group, groupIdx) in visibleSubGroups"
+            :key="group.id"
+            class="sub-group-row"
+            :class="{
+              'has-group-divider': groupIdx > 0,
+              'is-single-group': visibleSubGroups.length === 1
+            }"
+          >
             <button
+              v-if="visibleSubGroups.length > 1"
               type="button"
-              class="expand-rect-btn expand-sub-btn"
-              :class="{ 'is-open': showSubcategories }"
-              :aria-expanded="showSubcategories"
-              :title="hasAnySubcategories ? undefined : '当前暂无小类，可在管理分类中添加'"
-              @click="toggleShowSubcategories"
+              class="sub-group-label"
+              :title="`仅筛选「${group.name}」`"
+              @click="selectMajor(group.id)"
             >
-              <span>{{ showSubcategories ? '收起小类' : '展开小类' }}</span>
-              <svg class="chevron-icon" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-                <path
-                  d="M2.25 4.25 6 8l3.75-3.75"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
+              {{ group.name }}
             </button>
+
+            <div v-if="group.subcategories.length > 0" class="sub-chip-strip">
+              <div
+                v-for="(sub, idx) in group.subcategories"
+                :key="sub.id"
+                class="sub-chip-item"
+              >
+                <button
+                  type="button"
+                  class="tag-rect tag-sub"
+                  :class="{ active: isSubSelected(group.id, sub.id) }"
+                  :aria-pressed="isSubSelected(group.id, sub.id)"
+                  @click="selectSub(group.id, sub.id)"
+                >
+                  <span class="tag-label">{{ sub.name }}</span>
+                  <span class="tag-count">{{ getSubCount(group.id, sub.id) }}</span>
+                </button>
+                <span
+                  v-if="idx < group.subcategories.length - 1"
+                  class="sub-v-divider"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+            <span v-else class="sub-empty-label">暂无小类</span>
           </div>
         </div>
       </div>
@@ -1461,8 +1797,8 @@ function exportOvoJson() {
         <button
           type="button"
           class="ovo-card-btn"
-          :aria-label="`编辑作品或标签：${work.title}`"
-          @click="openEditWorkModal(work)"
+          :aria-label="`查看作品详情：${work.title}`"
+          @click="openViewWorkModal(work)"
         >
           <div class="ovo-poster-frame">
             <img
@@ -1482,7 +1818,10 @@ function exportOvoJson() {
               <span class="placeholder-glyph" aria-hidden="true">{{ getInitialGlyph(work.title) }}</span>
               <span class="placeholder-hint">暂无海报</span>
             </div>
-            <span class="ovo-card-hover-hint" aria-hidden="true">编辑 / 标签</span>
+            <span v-if="work.anticipated" class="ovo-card-anticipated-badge">
+              ★ {{ work.expectedRelease || '备受期待' }}
+            </span>
+            <span class="ovo-card-hover-hint" aria-hidden="true">查看详情</span>
           </div>
 
           <div class="ovo-card-title-bar">
@@ -1499,7 +1838,7 @@ function exportOvoJson() {
         </p>
         <div class="empty-actions">
           <button
-            v-if="activeFilter.type !== 'all' || searchQuery.trim()"
+            v-if="anticipatedOnly || activeFilter.type !== 'all' || searchQuery.trim()"
             type="button"
             class="btn-secondary btn-sm"
             @click="selectAll(); searchQuery = ''"
@@ -1520,6 +1859,237 @@ function exportOvoJson() {
         </div>
       </template>
     </div>
+
+    <!-- 弹窗 0：作品呈现界面（改良版方案 A：上大图多图 + 下信息简评 + 右侧外挂编辑/关闭） -->
+    <dialog
+      ref="viewDialogRef"
+      class="ovo-view-dialog"
+      closedby="any"
+      aria-labelledby="ovo-view-dialog-title"
+      @close="onViewDialogClose"
+      @keydown="onViewDialogKeydown"
+      @pointerdown="onViewPointerDown"
+      @pointerup="onViewPointerUp"
+    >
+      <div v-if="viewingWork" ref="viewShellRef" class="view-layout-shell">
+        <article class="view-card">
+          <!-- 上半部：大比例海报与多图浏览区 -->
+          <div class="view-media-section">
+            <div
+              class="view-stage"
+              :class="{ 'view-stage-empty': viewingImages.length === 0 }"
+            >
+              <template v-if="viewingActiveImage">
+                <img
+                  :src="resolvePosterSrc(viewingActiveImage)"
+                  :alt="`${viewingWork.title} 图片 ${viewingImageIndex + 1}`"
+                  class="view-hero-img"
+                />
+
+                <span
+                  v-if="viewingWork.anticipated || viewingActiveImage === viewingWork.poster"
+                  class="view-cover-badge"
+                  :class="{ 'is-anticipated': viewingWork.anticipated }"
+                >
+                  <template v-if="viewingWork.anticipated && viewingActiveImage === viewingWork.poster">
+                    ★ 备受期待 · 封面海报
+                  </template>
+                  <template v-else-if="viewingWork.anticipated">★ 备受期待</template>
+                  <template v-else>封面海报</template>
+                </span>
+
+                <span v-if="viewingImages.length > 1" class="view-counter-badge">
+                  {{ viewingImageIndex + 1 }} / {{ viewingImages.length }}
+                </span>
+
+                <template v-if="viewingImages.length > 1">
+                  <button
+                    type="button"
+                    class="view-nav-btn view-nav-prev"
+                    aria-label="上一张图片"
+                    @click="stepViewingImage(-1)"
+                  >
+                    ‹
+                  </button>
+                  <button
+                    type="button"
+                    class="view-nav-btn view-nav-next"
+                    aria-label="下一张图片"
+                    @click="stepViewingImage(1)"
+                  >
+                    ›
+                  </button>
+                </template>
+              </template>
+
+              <div
+                v-else
+                class="view-stage-placeholder"
+                :style="getPlaceholderStyle(viewingWork.title)"
+              >
+                <span class="placeholder-glyph" aria-hidden="true">
+                  {{ getInitialGlyph(viewingWork.title) }}
+                </span>
+                <span class="placeholder-hint">暂未添加海报或图片</span>
+              </div>
+            </div>
+
+            <!-- 多图缩略图条（仅多于 1 张图时显示） -->
+            <div v-if="viewingImages.length > 1" class="view-thumb-strip">
+              <div class="view-thumb-list">
+                <button
+                  v-for="(imgUrl, idx) in viewingImages"
+                  :key="imgUrl"
+                  type="button"
+                  class="view-thumb-btn"
+                  :class="{ active: idx === viewingImageIndex }"
+                  :aria-label="`查看第 ${idx + 1} 张图片`"
+                  :aria-pressed="idx === viewingImageIndex"
+                  @click="selectViewingImage(idx)"
+                >
+                  <img
+                    :src="resolvePosterSrc(imgUrl)"
+                    :alt="`${viewingWork.title} 缩略图 ${idx + 1}`"
+                    class="view-thumb-img"
+                  />
+                  <span v-if="imgUrl === viewingWork.poster" class="view-thumb-cover-tag">封面</span>
+                </button>
+              </div>
+              <span class="view-thumb-count">共 {{ viewingImages.length }} 张图片</span>
+            </div>
+          </div>
+
+          <!-- 下半部：名称、收录日期、所属分类、个人简评 -->
+          <div class="view-info-section">
+            <div class="view-title-row">
+              <h1 id="ovo-view-dialog-title" class="view-work-title">{{ viewingWork.title }}</h1>
+              <span
+                class="view-date"
+                :title="`创建于 ${viewingWork.createdAt}${viewingWork.updatedAt !== viewingWork.createdAt ? ` · 更新于 ${viewingWork.updatedAt}` : ''}`"
+              >
+                收录于 {{ formatShortDate(viewingWork.createdAt) }}
+              </span>
+            </div>
+
+            <!-- 备受期待专属状态栏 + 一键移入正式收藏 -->
+            <div v-if="viewingWork.anticipated" class="view-anticipated-bar">
+              <div class="view-anticipated-meta">
+                <span class="view-hype-pill">
+                  ★ {{ viewingWork.hypeLevel ? ovoHypeLabels[viewingWork.hypeLevel] : '备受期待' }}
+                </span>
+                <span v-if="viewingWork.expectedRelease" class="view-expected-text">
+                  预计：{{ viewingWork.expectedRelease }}
+                </span>
+                <button
+                  v-if="viewingPrequelWork"
+                  type="button"
+                  class="view-prequel-link"
+                  @click="jumpToWorkInView(viewingPrequelWork)"
+                >
+                  续作自：{{ viewingPrequelWork.title }} ↗
+                </button>
+                <span v-else-if="viewingWork.prequelTitle" class="view-prequel-text">
+                  续作自：{{ viewingWork.prequelTitle }}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="view-graduate-btn"
+                :disabled="graduatingWork"
+                @click="graduateViewingWork"
+              >
+                {{ graduatingWork ? '处理中…' : '✓ 已出・移入收藏' }}
+              </button>
+            </div>
+
+            <div
+              v-else-if="viewingPrequelWork || viewingWork.prequelTitle"
+              class="view-prequel-line"
+            >
+              <span class="view-meta-label">前作</span>
+              <button
+                v-if="viewingPrequelWork"
+                type="button"
+                class="view-prequel-link"
+                @click="jumpToWorkInView(viewingPrequelWork)"
+              >
+                {{ viewingPrequelWork.title }} ↗
+              </button>
+              <span v-else class="view-prequel-text">{{ viewingWork.prequelTitle }}</span>
+            </div>
+
+            <div class="view-tags-row">
+              <span class="view-meta-label">分类</span>
+              <div v-if="viewingResolvedTags.length > 0" class="view-tag-groups">
+                <div
+                  v-for="group in viewingResolvedTags"
+                  :key="group.categoryId"
+                  class="view-tag-group"
+                >
+                  <span class="view-tag-major">{{ group.categoryName }}</span>
+                  <template v-for="(sub, idx) in group.subcategories" :key="sub.id">
+                    <span v-if="idx > 0" class="view-tag-sep" aria-hidden="true">┆</span>
+                    <span class="view-tag-sub">{{ sub.name }}</span>
+                  </template>
+                </div>
+              </div>
+              <span v-else class="view-tag-uncat">未分类</span>
+            </div>
+
+            <div class="view-note-block">
+              <span class="view-meta-label">个人简评</span>
+              <p v-if="viewingWork.note" class="view-note-text">{{ viewingWork.note }}</p>
+              <p v-else class="view-note-empty">暂无简评，可点击右侧「编辑」补充记录。</p>
+            </div>
+
+            <!-- 关联的后续作品快捷跳转 -->
+            <div v-if="viewingLinkedSequels.length > 0" class="view-sequels-block">
+              <span class="view-meta-label">关联后续作品</span>
+              <div class="view-sequel-list">
+                <button
+                  v-for="sequel in viewingLinkedSequels"
+                  :key="sequel.id"
+                  type="button"
+                  class="view-sequel-item"
+                  :class="{ 'is-anticipated': sequel.anticipated }"
+                  @click="jumpToWorkInView(sequel)"
+                >
+                  <span class="view-sequel-title">
+                    <template v-if="sequel.anticipated">★ </template>{{ sequel.title }}
+                  </span>
+                  <span class="view-sequel-meta">
+                    {{ sequel.anticipated ? (sequel.expectedRelease || '备受期待') : '已收录' }} →
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 右侧外挂操作栏：编辑 + 关闭（保持方案 A 原位置） -->
+        <aside class="view-side-rail" aria-label="作品操作">
+          <button
+            type="button"
+            class="side-rail-btn side-rail-edit"
+            aria-label="编辑作品与标签"
+            autofocus
+            @click="openEditFromView"
+          >
+            <span class="side-rail-icon" aria-hidden="true">✎</span>
+            <span>编辑</span>
+          </button>
+          <button
+            type="button"
+            class="side-rail-btn side-rail-close"
+            aria-label="关闭作品详情"
+            @click="closeViewModal"
+          >
+            <span class="side-rail-icon" aria-hidden="true">×</span>
+            <span>关闭</span>
+          </button>
+        </aside>
+      </div>
+    </dialog>
 
     <!-- 弹窗 1：新增 / 编辑作品与增删改标签 -->
     <dialog
@@ -1699,6 +2269,67 @@ function exportOvoJson() {
                 <span class="add-tile-plus" aria-hidden="true">+</span>
                 <span>{{ uploadingPoster ? '上传中…' : '添加图片' }}</span>
               </button>
+            </div>
+          </div>
+
+          <!-- 备受期待 / 后续作品状态配置 -->
+          <div class="anticipated-form-section" :class="{ 'is-active': formAnticipated }">
+            <label class="anticipated-toggle-row" for="ovo-work-anticipated">
+              <input
+                id="ovo-work-anticipated"
+                v-model="formAnticipated"
+                type="checkbox"
+                class="anticipated-checkbox"
+              />
+              <span class="anticipated-toggle-title">★ 标记为「备受期待 / 后续作品」</span>
+              <span class="anticipated-toggle-hint">尚未上映或发售的续作、新作</span>
+            </label>
+
+            <div v-if="formAnticipated" class="anticipated-fields-grid">
+              <div class="form-field">
+                <label for="ovo-work-expected" class="form-label">预计上线 / 发售（可选）</label>
+                <input
+                  id="ovo-work-expected"
+                  v-model="formExpectedRelease"
+                  type="text"
+                  class="form-input form-input-sm"
+                  placeholder="例如：2027-01、2027 春节、待定"
+                  maxlength="32"
+                />
+              </div>
+
+              <div class="form-field">
+                <span class="form-label">期待程度（可选）</span>
+                <div class="hype-pill-row" role="group" aria-label="选择期待程度">
+                  <button
+                    v-for="level in (['must', 'high', 'watch'] as const)"
+                    :key="level"
+                    type="button"
+                    class="hype-option-btn"
+                    :class="{ active: formHypeLevel === level }"
+                    :aria-pressed="formHypeLevel === level"
+                    @click="formHypeLevel = formHypeLevel === level ? '' : level"
+                  >
+                    {{ ovoHypeLabels[level] }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="form-field anticipated-field-full">
+                <label for="ovo-work-prequel" class="form-label">关联前作（可选）</label>
+                <input
+                  id="ovo-work-prequel"
+                  v-model="formPrequelInput"
+                  type="text"
+                  list="ovo-prequel-datalist"
+                  class="form-input form-input-sm"
+                  placeholder="可从已有作品中选择，或直接手填前作名称（如：葬送的芙莉莲）"
+                  maxlength="60"
+                />
+                <datalist id="ovo-prequel-datalist">
+                  <option v-for="cand in prequelCandidates" :key="cand.id" :value="cand.title" />
+                </datalist>
+              </div>
             </div>
           </div>
 
@@ -1968,7 +2599,7 @@ function exportOvoJson() {
                 <template v-else>
                   <div class="cat-major-title-wrap">
                     <span class="cat-major-rect">{{ cat.name }}</span>
-                    <span class="cat-work-count">{{ getMajorCount(cat.id) }} 部作品</span>
+                    <span class="cat-work-count">{{ getTotalMajorCount(cat.id) }} 部作品</span>
                   </div>
 
                   <div class="cat-row-actions">
@@ -2059,7 +2690,7 @@ function exportOvoJson() {
                     <template v-else>
                       <div class="sub-item-left">
                         <span class="cat-sub-rect">{{ sub.name }}</span>
-                        <span class="cat-work-count">{{ getSubCount(cat.id, sub.id) }} 部</span>
+                        <span class="cat-work-count">{{ getTotalSubCount(cat.id, sub.id) }} 部</span>
                       </div>
 
                       <div class="cat-row-actions">
@@ -2126,11 +2757,18 @@ function exportOvoJson() {
           </ul>
           <p v-else class="manage-sub-empty">没有匹配到相关分类。</p>
 
-          <!-- 系统保留：未分类说明 -->
+          <!-- 系统保留：备受期待与未分类说明 -->
+          <div class="uncat-system-note">
+            <span class="cat-major-rect cat-anticipated-rect">★ 备受期待</span>
+            <span class="uncat-system-desc">
+              独立状态标签（当前 {{ anticipatedCount }} 部作品）· 可与任意大类/小类叠加筛选，在编辑作品中开启或一键转入正式收藏
+            </span>
+          </div>
+
           <div class="uncat-system-note">
             <span class="cat-major-rect cat-uncat-rect">未分类</span>
             <span class="uncat-system-desc">
-              系统自动归类（当前 {{ uncategorizedCount }} 部作品）· 点击作品卡片可随时为其添加、修改或移除标签
+              系统自动归类（当前 {{ totalUncategorizedCount }} 部作品）· 点击作品卡片并点右侧「编辑」可随时增删改标签
             </span>
           </div>
         </div>
@@ -2235,8 +2873,44 @@ function exportOvoJson() {
   border-style: solid;
 }
 
+.tag-anticipated {
+  border-color: rgba(217, 119, 6, 0.55);
+  background: rgba(245, 158, 11, 0.06);
+  color: #b45309;
+}
+
+.dark .tag-anticipated {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(245, 158, 11, 0.1);
+  color: #fbbf24;
+}
+
+.tag-anticipated:hover {
+  border-color: #d97706;
+  background: rgba(245, 158, 11, 0.14);
+  color: #92400e;
+}
+
+.dark .tag-anticipated:hover {
+  border-color: #fbbf24;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+}
+
+.tag-anticipated.active {
+  border-color: #d97706;
+  background: #d97706;
+  color: #fff;
+}
+
+.dark .tag-anticipated.active {
+  border-color: #f59e0b;
+  background: #f59e0b;
+  color: #161618;
+}
+
 .tag-sub {
-  inline-size: 100%;
+  inline-size: auto;
   min-block-size: 28px;
   padding: 4px 10px;
   border: 1px solid var(--vp-c-border);
@@ -2333,57 +3007,85 @@ function exportOvoJson() {
   border-top: 1px solid var(--vp-c-divider);
 }
 
-.category-matrix {
+.major-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 12px 14px;
-}
-
-.category-column {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  min-inline-size: 104px;
-}
-
-.category-column > .tag-major {
-  inline-size: 100%;
-}
-
-/* 每个大类下面的小类列，同级小类间用虚线隔开 */
-.sub-column {
-  display: flex;
-  flex-direction: column;
-  margin-top: 8px;
-  padding: 2px 6px 4px;
-}
-
-.sub-slot {
-  display: flex;
-  flex-direction: column;
-}
-
-.sub-dashed-divider {
-  border: 0;
-  border-top: 1.5px dashed var(--vp-c-border);
-  margin: 7px 2px;
-}
-
-.sub-empty-label {
-  padding: 4px 6px;
-  text-align: center;
-  color: var(--vp-c-text-3);
-  font-size: 11.5px;
-}
-
-.sub-expand-slot {
-  display: flex;
-  align-items: flex-start;
+  align-items: center;
+  gap: 10px 12px;
 }
 
 .expand-sub-btn {
   border-style: dashed;
+}
+
+/* 铺满整行的横向流式小类区 */
+.sub-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--vp-c-border);
+}
+
+.sub-group-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px 12px;
+}
+
+.sub-group-row.has-group-divider {
+  padding-top: 10px;
+  border-top: 1px dashed var(--vp-c-divider);
+}
+
+.sub-group-label {
+  flex: 0 0 auto;
+  min-inline-size: 54px;
+  min-block-size: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 4px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.sub-group-label:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.sub-chip-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 0;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.sub-chip-item {
+  display: inline-flex;
+  align-items: center;
+}
+
+.sub-v-divider {
+  display: inline-block;
+  block-size: 16px;
+  margin-inline: 8px;
+  border-inline-start: 1.5px dashed var(--vp-c-border);
+}
+
+.sub-empty-label {
+  padding: 4px 6px;
+  color: var(--vp-c-text-3);
+  font-size: 12px;
 }
 
 /* 顶部右侧操作区 */
@@ -2563,6 +3265,25 @@ function exportOvoJson() {
 .placeholder-hint {
   font-size: 12px;
   color: var(--vp-c-text-3);
+}
+
+.ovo-card-anticipated-badge {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  max-inline-size: calc(100% - 16px);
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(4px);
+  color: #fcd34d;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .ovo-card-hover-hint {
@@ -3348,6 +4069,117 @@ function exportOvoJson() {
   font-size: 13px;
 }
 
+.cat-anticipated-rect {
+  border-color: rgba(217, 119, 6, 0.55);
+  color: #b45309;
+  font-size: 13px;
+}
+
+.dark .cat-anticipated-rect {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fbbf24;
+}
+
+/* 作品表单：备受期待配置区 */
+.anticipated-form-section {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  background: var(--vp-c-bg-soft);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.anticipated-form-section.is-active {
+  border-color: rgba(217, 119, 6, 0.5);
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.dark .anticipated-form-section.is-active {
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(245, 158, 11, 0.09);
+}
+
+.anticipated-toggle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.anticipated-checkbox {
+  inline-size: 16px;
+  block-size: 16px;
+  accent-color: #d97706;
+  cursor: pointer;
+}
+
+.anticipated-toggle-title {
+  color: var(--vp-c-text-1);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.anticipated-toggle-hint {
+  color: var(--vp-c-text-3);
+  font-size: 12px;
+}
+
+.anticipated-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--vp-c-border);
+}
+
+.anticipated-field-full {
+  grid-column: 1 / -1;
+}
+
+.hype-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hype-option-btn {
+  min-block-size: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 4px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.hype-option-btn:hover {
+  border-color: #d97706;
+  color: #b45309;
+}
+
+.dark .hype-option-btn:hover {
+  border-color: #fbbf24;
+  color: #fbbf24;
+}
+
+.hype-option-btn.active {
+  border-color: #d97706;
+  background: #d97706;
+  color: #fff;
+}
+
+.dark .hype-option-btn.active {
+  border-color: #f59e0b;
+  background: #f59e0b;
+  color: #161618;
+}
+
 .cat-work-count {
   color: var(--vp-c-text-3);
   font-size: 12px;
@@ -3425,6 +4257,562 @@ function exportOvoJson() {
   font-size: 12.5px;
 }
 
+/* ---------------- 弹窗 0：作品呈现界面（改良版方案 A） ---------------- */
+.ovo-view-dialog {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--vp-c-text-1);
+  max-inline-size: calc(100dvw - 24px);
+  max-block-size: calc(100dvh - 28px);
+  overflow: visible;
+  margin: auto;
+}
+
+.ovo-view-dialog[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ovo-view-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.ovo-view-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.view-layout-shell {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-inline-size: 100%;
+  max-block-size: calc(100dvh - 32px);
+}
+
+.view-card {
+  display: flex;
+  flex-direction: column;
+  inline-size: min(460px, calc(100dvw - 96px));
+  max-block-size: calc(100dvh - 34px);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  background: var(--vp-c-bg);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.view-media-section {
+  flex: 0 0 auto;
+  background: var(--vp-c-bg-soft);
+}
+
+.view-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  block-size: min(48dvh, 380px);
+  background: radial-gradient(circle at center, #202436 0%, #11131d 100%);
+  overflow: clip;
+}
+
+.view-stage.view-stage-empty {
+  block-size: 220px;
+  background: var(--vp-c-bg-soft);
+}
+
+.view-hero-img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 100%;
+  inline-size: auto;
+  block-size: auto;
+  object-fit: contain;
+}
+
+.view-stage-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.view-cover-badge,
+.view-counter-badge {
+  position: absolute;
+  inset-block-start: 10px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.68);
+  backdrop-filter: blur(4px);
+  color: #f8fafc;
+  font-size: 11.5px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.view-cover-badge {
+  inset-inline-start: 10px;
+}
+
+.view-cover-badge.is-anticipated {
+  color: #fcd34d;
+}
+
+.view-counter-badge {
+  inset-inline-end: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.view-nav-btn {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 32px;
+  block-size: 36px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.52);
+  color: #fff;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.view-nav-btn:hover {
+  background: rgba(15, 23, 42, 0.82);
+}
+
+.view-nav-prev {
+  inset-inline-start: 10px;
+}
+
+.view-nav-next {
+  inset-inline-end: 10px;
+}
+
+.view-thumb-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+}
+
+.view-thumb-list {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-x: auto;
+  padding-block: 2px;
+}
+
+.view-thumb-btn {
+  position: relative;
+  flex: 0 0 auto;
+  inline-size: 44px;
+  block-size: 56px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: var(--vp-c-bg);
+  overflow: clip;
+  opacity: 0.72;
+  cursor: pointer;
+  transition: opacity 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.view-thumb-btn:hover {
+  opacity: 0.95;
+}
+
+.view-thumb-btn.active {
+  border-color: var(--vp-c-brand-1);
+  opacity: 1;
+}
+
+.view-thumb-img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.view-thumb-cover-tag {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  padding: 1px 2px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.view-thumb-count {
+  flex: 0 0 auto;
+  color: var(--vp-c-text-3);
+  font-size: 11.5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.view-info-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px 18px 17px;
+  border-top: 1px solid var(--vp-c-divider);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.view-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.view-work-title {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  color: var(--vp-c-text-1);
+  font-size: 17px !important;
+  font-weight: 700;
+  line-height: 1.35 !important;
+  word-break: break-word;
+}
+
+.view-date {
+  color: var(--vp-c-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.view-tags-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.view-meta-label {
+  color: var(--vp-c-text-3);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.view-tag-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.view-tag-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.view-tag-major {
+  display: inline-block;
+  padding: 2px 9px;
+  border: 1px solid var(--vp-c-brand-1);
+  border-radius: 4px;
+  background: var(--vp-c-brand-1);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.dark .view-tag-major {
+  color: #161618;
+}
+
+.view-tag-sub {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 4px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.view-tag-sep {
+  color: var(--vp-c-text-3);
+  font-size: 11px;
+  user-select: none;
+}
+
+.view-tag-uncat {
+  display: inline-block;
+  padding: 2px 9px;
+  border: 1px dashed var(--vp-c-border);
+  border-radius: 4px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.view-note-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 10px;
+  border-top: 1.5px dashed var(--vp-c-border);
+}
+
+.view-note-text {
+  margin: 0 !important;
+  max-block-size: 140px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--vp-c-text-1);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.view-note-empty {
+  margin: 0 !important;
+  color: var(--vp-c-text-3);
+  font-size: 12.5px;
+}
+
+/* 呈现卡：备受期待状态栏与前作/后续作品跳转 */
+.view-anticipated-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.dark .view-anticipated-bar {
+  border-color: rgba(251, 191, 36, 0.38);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.view-anticipated-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.view-hype-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: #d97706;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.dark .view-hype-pill {
+  background: #f59e0b;
+  color: #161618;
+}
+
+.view-expected-text {
+  color: var(--vp-c-text-1);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.view-prequel-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.view-prequel-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--vp-c-brand-1);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.view-prequel-link:hover {
+  opacity: 0.82;
+}
+
+.view-prequel-text {
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+}
+
+.view-graduate-btn {
+  min-block-size: 28px;
+  padding: 3px 9px;
+  border: 1px solid var(--vp-c-brand-1);
+  border-radius: 4px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-brand-1);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.view-graduate-btn:hover {
+  background: var(--vp-c-brand-1);
+  color: #fff;
+}
+
+.dark .view-graduate-btn:hover {
+  color: #161618;
+}
+
+.view-sequels-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1.5px dashed var(--vp-c-border);
+}
+
+.view-sequel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.view-sequel-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  inline-size: 100%;
+  min-block-size: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 6px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.view-sequel-item.is-anticipated {
+  border-color: rgba(217, 119, 6, 0.45);
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.view-sequel-item:hover {
+  border-color: var(--vp-c-brand-1);
+}
+
+.view-sequel-title {
+  font-weight: 600;
+  text-align: left;
+}
+
+.view-sequel-meta {
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* 右侧外挂操作条 */
+.view-side-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.side-rail-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  inline-size: 54px;
+  min-block-size: 50px;
+  padding: 6px 4px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+  transition: opacity 0.15s ease, border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.side-rail-icon {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.side-rail-edit {
+  border: 1px solid var(--vp-c-brand-1);
+  background: var(--vp-c-brand-1);
+  color: #fff;
+}
+
+.dark .side-rail-edit {
+  color: #161618;
+}
+
+.side-rail-edit:hover {
+  opacity: 0.92;
+}
+
+.side-rail-close {
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-2);
+}
+
+.side-rail-close:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
 /* 无障碍工具类与焦点样式 */
 .visually-hidden:where(:not(:focus-within, :active)) {
   position: absolute !important;
@@ -3444,7 +4832,39 @@ function exportOvoJson() {
 }
 
 @media (max-width: 640px) {
+  .view-layout-shell {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .view-card {
+    inline-size: min(460px, calc(100dvw - 24px));
+    max-block-size: calc(100dvh - 86px);
+  }
+
+  .view-stage {
+    block-size: min(40dvh, 300px);
+  }
+
+  .view-side-rail {
+    flex-direction: row;
+    justify-content: flex-end;
+  }
+
+  .side-rail-btn {
+    flex-direction: row;
+    gap: 5px;
+    inline-size: auto;
+    min-block-size: 34px;
+    padding: 6px 12px;
+  }
+
   .work-form-top {
+    grid-template-columns: 1fr;
+  }
+
+  .anticipated-fields-grid {
     grid-template-columns: 1fr;
   }
 
@@ -3461,6 +4881,11 @@ function exportOvoJson() {
   .ovo-search-input {
     inline-size: 100%;
     flex: 1 1 140px;
+  }
+
+  .sub-group-row {
+    flex-direction: column;
+    gap: 8px;
   }
 }
 

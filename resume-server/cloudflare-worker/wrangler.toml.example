@@ -1,12 +1,19 @@
 # 复制本文件为 wrangler.toml（已在 .gitignore 中忽略，不会上传 GitHub）
 name = "zzc-resume-auth"
 main = "worker.mjs"
-compatibility_date = "2026-01-01"
+compatibility_date = "2026-12-13"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
 
 [vars]
 # 允许访问的前端域名（多个用英文逗号分隔）
 ALLOWED_ORIGINS = "https://dp-27c.github.io"
 RESUME_VAULT_KEY = "resume.vault"
+ACCOUNTS_VAULT_KEY = "accounts.vault"
 
 # 方式 A：使用 Cloudflare KV（推荐起步，免费额度充足）
 # 运行 `npx wrangler kv namespace create RESUME_KV` 获取 id 后取消注释并填入：
