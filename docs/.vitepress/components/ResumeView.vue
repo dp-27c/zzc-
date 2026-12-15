@@ -1265,8 +1265,16 @@ onBeforeUnmount(() => {
   .resume-summary,
   .resume-bullets,
   .resume-rating-platform,
+  .resume-rating-value,
+  .resume-entry-badge-line,
   .resume-skill-category {
     color: #111827 !important;
+  }
+
+  .resume-contact-item a,
+  .resume-inline-link,
+  .resume-rating-platform a {
+    color: #1d4ed8 !important;
   }
 
   .resume-headline,

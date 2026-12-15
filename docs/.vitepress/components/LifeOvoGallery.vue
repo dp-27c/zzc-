@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { withBase } from 'vitepress'
+import {
+  clearVersionedSnapshot,
+  computeDataSignature,
+  readVersionedSnapshot,
+  writeVersionedSnapshot
+} from '../browser-snapshot'
 import { builtOvoDataRef } from '../ovo-store'
 import {
   formatOvoTimestamp,
@@ -10,11 +16,14 @@ import {
   normalizeOvoData,
   normalizeOvoWorkTags,
   normalizeWorkImagesAndPoster,
+  ovoDailyFreqLabels,
+  ovoDailyFreqShortLabels,
   ovoHypeLabels,
   sanitizePosterUrl,
   workMatchesMajor,
   workMatchesSub,
   type OvoCategory,
+  type OvoDailyFreq,
   type OvoData,
   type OvoHypeLevel,
   type OvoSubcategory,
@@ -27,6 +36,9 @@ type ActiveFilter =
   | { type: 'uncategorized' }
   | { type: 'major'; categoryId: string }
   | { type: 'sub'; categoryId: string; subcategoryId: string }
+
+type StatusFilter = 'all' | 'daily' | 'anticipated'
+type FormWorkStatus = 'normal' | 'daily' | 'anticipated'
 
 const STORAGE_KEY = 'zzc_life_ovo_v1'
 const ALLOWED_UPLOAD_MIMES = new Set([
@@ -49,7 +61,8 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null
 const showCategories = ref(false)
 const showSubcategories = ref(false)
 const allSubsManuallyExpanded = ref(false)
-const anticipatedOnly = ref(false)
+const statusFilter = ref<StatusFilter>('all')
+const hideDailyOnly = ref(false)
 const activeFilter = ref<ActiveFilter>({ type: 'all' })
 const searchQuery = ref('')
 
@@ -70,6 +83,7 @@ const viewingWorkId = ref<string | null>(null)
 const viewingImageIndex = ref(0)
 const returnToViewId = ref<string | null>(null)
 const graduatingWork = ref(false)
+const togglingDailyWork = ref(false)
 let viewBackdropPressed = false
 
 // Work Add / Edit dialog state
@@ -80,7 +94,9 @@ const formImages = ref<string[]>([])
 const formImageUrlDraft = ref('')
 const formNote = ref('')
 const formTags = ref<OvoWorkTag[]>([])
-const formAnticipated = ref(false)
+const formStatus = ref<FormWorkStatus>('normal')
+const formDailyFreq = ref<OvoDailyFreq | ''>('')
+const formDailyStatus = ref('')
 const formExpectedRelease = ref('')
 const formHypeLevel = ref<OvoHypeLevel | ''>('')
 const formPrequelInput = ref('')
@@ -115,13 +131,30 @@ const ovoData = computed<OvoData>(() => runtimeData.value ?? builtOvoDataRef.val
 const categories = computed<OvoCategory[]>(() => ovoData.value.categories)
 const works = computed<OvoWork[]>(() => ovoData.value.works)
 
+const dailyActiveCount = computed(() =>
+  works.value.filter(work => work.dailyActive === true).length
+)
+
+const nonDailyCount = computed(() =>
+  works.value.filter(work => work.dailyActive !== true).length
+)
+
 const anticipatedCount = computed(() =>
   works.value.filter(work => work.anticipated === true).length
 )
 
-const scopedWorksForCounts = computed(() =>
-  anticipatedOnly.value ? works.value.filter(work => work.anticipated === true) : works.value
-)
+const scopedWorksForCounts = computed(() => {
+  if (statusFilter.value === 'daily') {
+    return works.value.filter(work => work.dailyActive === true)
+  }
+  if (statusFilter.value === 'anticipated') {
+    return works.value.filter(work => work.anticipated === true)
+  }
+  if (hideDailyOnly.value) {
+    return works.value.filter(work => work.dailyActive !== true)
+  }
+  return works.value
+})
 
 const uncategorizedCount = computed(() =>
   scopedWorksForCounts.value.filter(work => isWorkUncategorized(work)).length
@@ -143,20 +176,50 @@ function showToast(msg: string) {
   }, 2400)
 }
 
+const scopedCounts = computed(() => {
+  const major = new Map<string, number>()
+  const sub = new Map<string, number>()
+  for (const work of scopedWorksForCounts.value) {
+    for (const tag of work.tags) {
+      major.set(tag.categoryId, (major.get(tag.categoryId) ?? 0) + 1)
+      for (const sid of tag.subcategoryIds) {
+        const key = `${tag.categoryId}::${sid}`
+        sub.set(key, (sub.get(key) ?? 0) + 1)
+      }
+    }
+  }
+  return { major, sub }
+})
+
+const totalCounts = computed(() => {
+  const major = new Map<string, number>()
+  const sub = new Map<string, number>()
+  for (const work of works.value) {
+    for (const tag of work.tags) {
+      major.set(tag.categoryId, (major.get(tag.categoryId) ?? 0) + 1)
+      for (const sid of tag.subcategoryIds) {
+        const key = `${tag.categoryId}::${sid}`
+        sub.set(key, (sub.get(key) ?? 0) + 1)
+      }
+    }
+  }
+  return { major, sub }
+})
+
 function getMajorCount(categoryId: string): number {
-  return scopedWorksForCounts.value.filter(work => workMatchesMajor(work, categoryId)).length
+  return scopedCounts.value.major.get(categoryId) ?? 0
 }
 
 function getSubCount(categoryId: string, subcategoryId: string): number {
-  return scopedWorksForCounts.value.filter(work => workMatchesSub(work, categoryId, subcategoryId)).length
+  return scopedCounts.value.sub.get(`${categoryId}::${subcategoryId}`) ?? 0
 }
 
 function getTotalMajorCount(categoryId: string): number {
-  return works.value.filter(work => workMatchesMajor(work, categoryId)).length
+  return totalCounts.value.major.get(categoryId) ?? 0
 }
 
 function getTotalSubCount(categoryId: string, subcategoryId: string): number {
-  return works.value.filter(work => workMatchesSub(work, categoryId, subcategoryId)).length
+  return totalCounts.value.sub.get(`${categoryId}::${subcategoryId}`) ?? 0
 }
 
 function getCategoryById(id: string): OvoCategory | undefined {
@@ -201,16 +264,18 @@ const visibleSubGroups = computed<OvoCategory[]>(() => {
 })
 
 function selectAll() {
-  anticipatedOnly.value = false
+  statusFilter.value = 'all'
+  hideDailyOnly.value = false
   activeFilter.value = { type: 'all' }
   if (!allSubsManuallyExpanded.value) {
     showSubcategories.value = false
   }
 }
 
-function selectAnticipated() {
-  if (!anticipatedOnly.value) {
-    anticipatedOnly.value = true
+function selectDailyActive() {
+  hideDailyOnly.value = false
+  if (statusFilter.value !== 'daily') {
+    statusFilter.value = 'daily'
     return
   }
   if (activeFilter.value.type !== 'all') {
@@ -220,7 +285,32 @@ function selectAnticipated() {
     }
     return
   }
-  anticipatedOnly.value = false
+  statusFilter.value = 'all'
+}
+
+function selectAnticipated() {
+  hideDailyOnly.value = false
+  if (statusFilter.value !== 'anticipated') {
+    statusFilter.value = 'anticipated'
+    return
+  }
+  if (activeFilter.value.type !== 'all') {
+    activeFilter.value = { type: 'all' }
+    if (!allSubsManuallyExpanded.value) {
+      showSubcategories.value = false
+    }
+    return
+  }
+  statusFilter.value = 'all'
+}
+
+function toggleHideDailyOnly() {
+  if (statusFilter.value !== 'all') {
+    statusFilter.value = 'all'
+    hideDailyOnly.value = true
+    return
+  }
+  hideDailyOnly.value = !hideDailyOnly.value
 }
 
 function selectMajor(categoryId: string) {
@@ -275,8 +365,14 @@ const activeFilterLabel = computed(() => {
     categoryPart = `${cat?.name ?? ''} / ${sub?.name ?? ''}`
   }
 
-  if (anticipatedOnly.value) {
+  if (statusFilter.value === 'daily') {
+    return categoryPart ? `● 日活区 · ${categoryPart}` : '● 日活区'
+  }
+  if (statusFilter.value === 'anticipated') {
     return categoryPart ? `★ 备受期待 · ${categoryPart}` : '★ 备受期待'
+  }
+  if (hideDailyOnly.value) {
+    return categoryPart ? `其他（非日活） · ${categoryPart}` : '其他（非日活）'
   }
   return categoryPart || '综合'
 })
@@ -286,7 +382,9 @@ const filteredWorks = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
 
   return works.value.filter(work => {
-    if (anticipatedOnly.value && !work.anticipated) return false
+    if (statusFilter.value === 'daily' && !work.dailyActive) return false
+    if (statusFilter.value === 'anticipated' && !work.anticipated) return false
+    if (statusFilter.value === 'all' && hideDailyOnly.value && work.dailyActive) return false
     if (f.type === 'uncategorized' && !isWorkUncategorized(work)) return false
     if (f.type === 'major' && !workMatchesMajor(work, f.categoryId)) return false
     if (f.type === 'sub' && !workMatchesSub(work, f.categoryId, f.subcategoryId)) return false
@@ -302,7 +400,8 @@ const filteredWorks = computed(() => {
           return [cat.name, ...subNames]
         })
         .join(' ')
-      const haystack = `${work.title}\n${work.note ?? ''}\n${work.expectedRelease ?? ''}\n${work.prequelTitle ?? ''}\n${tagNames}`.toLowerCase()
+      const dailyFreqText = work.dailyFreq ? ovoDailyFreqLabels[work.dailyFreq] : ''
+      const haystack = `${work.title}\n${work.note ?? ''}\n${work.dailyStatus ?? ''}\n${dailyFreqText}\n${work.expectedRelease ?? ''}\n${work.prequelTitle ?? ''}\n${tagNames}`.toLowerCase()
       if (!haystack.includes(q)) return false
     }
     return true
@@ -354,25 +453,34 @@ function getPlaceholderStyle(title: string): Record<string, string> {
   }
 }
 
-// Browser-only localStorage persistence
+// Browser-only localStorage persistence (versioned against deployed builtOvoDataRef)
+const hasBrowserOverride = ref(false)
+
 function loadBrowserData(): OvoData | null {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    return normalizeOvoData(JSON.parse(raw))
-  } catch {
-    return null
-  }
+  const baseHash = computeDataSignature(builtOvoDataRef.value)
+  const result = readVersionedSnapshot(STORAGE_KEY, baseHash, normalizeOvoData)
+  hasBrowserOverride.value = result.hasOverride
+  return result.data
 }
 
 function persistBrowserData(data: OvoData): boolean {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+  const baseHash = computeDataSignature(builtOvoDataRef.value)
+  const ok = writeVersionedSnapshot(STORAGE_KEY, baseHash, data)
+  if (ok) {
+    hasBrowserOverride.value = true
     return true
-  } catch {
-    pageError.value = '浏览器本地存储空间不足，建议使用外部图片链接或更小的海报图片。'
-    return false
   }
+  pageError.value = '浏览器本地存储空间不足，建议使用外部图片链接或更小的海报图片。'
+  return false
+}
+
+function resetBrowserDataToDefault() {
+  clearVersionedSnapshot(STORAGE_KEY)
+  runtimeData.value = null
+  hasBrowserOverride.value = false
+  pageError.value = ''
+  activeFilter.value = { type: 'all' }
+  showToast('已恢复为站点最新发布的 OVO 收藏数据')
 }
 
 function applyDataUpdate(next: OvoData) {
@@ -432,15 +540,19 @@ onMounted(async () => {
   attachClosedByFallback(categoryDialogRef.value)
 
   loadingData.value = true
-  try {
-    const res = await fetch(apiUrl('health'), { cache: 'no-store' })
-    if (res.ok) {
-      const payload = (await res.json()) as { ok?: boolean; mode?: string }
-      localFsMode.value = payload.ok === true && payload.mode === 'local-fs'
-    } else {
+  if (import.meta.env.DEV) {
+    try {
+      const res = await fetch(apiUrl('health'), { cache: 'no-store' })
+      if (res.ok) {
+        const payload = (await res.json()) as { ok?: boolean; mode?: string }
+        localFsMode.value = payload.ok === true && payload.mode === 'local-fs'
+      } else {
+        localFsMode.value = false
+      }
+    } catch {
       localFsMode.value = false
     }
-  } catch {
+  } else {
     localFsMode.value = false
   }
 
@@ -640,6 +752,63 @@ async function graduateViewingWork() {
   }
 }
 
+async function toggleViewingDailyActive(nextDaily: boolean) {
+  const target = viewingWork.value
+  if (!target || togglingDailyWork.value) return
+  if (nextDaily && target.dailyActive) return
+  if (!nextDaily && !target.dailyActive) return
+  pageError.value = ''
+
+  if (!localFsMode.value) {
+    const now = formatOvoTimestamp()
+    const nextWorks = works.value.map(w => {
+      if (w.id !== target.id) return w
+      if (nextDaily) {
+        const { anticipated: _a, expectedRelease: _e, hypeLevel: _h, ...rest } = w
+        return { ...rest, dailyActive: true, updatedAt: now }
+      }
+      const { dailyActive: _d, dailyFreq: _f, dailyStatus: _s, ...rest } = w
+      return { ...rest, updatedAt: now }
+    })
+    applyDataUpdate({ categories: categories.value, works: nextWorks })
+    showToast(nextDaily ? `「${target.title}」已加入日活区` : `「${target.title}」已移出日活区`)
+    return
+  }
+
+  togglingDailyWork.value = true
+  try {
+    const payloadBody = nextDaily
+      ? {
+          id: target.id,
+          dailyActive: true,
+          anticipated: false,
+          expectedRelease: '',
+          hypeLevel: ''
+        }
+      : {
+          id: target.id,
+          dailyActive: false,
+          dailyFreq: '',
+          dailyStatus: ''
+        }
+    const res = await fetch(apiUrl('work/update'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payloadBody)
+    })
+    const payload = (await res.json()) as { ok?: boolean; data?: OvoData; error?: string }
+    if (!res.ok || !payload.ok || !payload.data) {
+      throw new Error(payload.error || (nextDaily ? '加入日活区失败。' : '移出日活区失败。'))
+    }
+    applyDataUpdate(payload.data)
+    showToast(nextDaily ? `「${target.title}」已加入日活区` : `「${target.title}」已移出日活区`)
+  } catch (err) {
+    pageError.value = err instanceof Error ? err.message : '更新日活状态失败。'
+  } finally {
+    togglingDailyWork.value = false
+  }
+}
+
 async function openEditFromView() {
   const target = viewingWork.value
   if (!target) return
@@ -675,7 +844,14 @@ async function openCreateWorkModal() {
   formImageUrlDraft.value = ''
   formNote.value = ''
   formTags.value = getDefaultTagsForNewWork()
-  formAnticipated.value = anticipatedOnly.value
+  formStatus.value =
+    statusFilter.value === 'daily'
+      ? 'daily'
+      : statusFilter.value === 'anticipated'
+        ? 'anticipated'
+        : 'normal'
+  formDailyFreq.value = ''
+  formDailyStatus.value = ''
   formExpectedRelease.value = ''
   formHypeLevel.value = ''
   formPrequelInput.value = ''
@@ -698,7 +874,9 @@ async function openEditWorkModal(work: OvoWork) {
   formImageUrlDraft.value = ''
   formNote.value = work.note ?? ''
   formTags.value = cloneTags(work.tags)
-  formAnticipated.value = work.anticipated === true
+  formStatus.value = work.anticipated ? 'anticipated' : work.dailyActive ? 'daily' : 'normal'
+  formDailyFreq.value = work.dailyFreq ?? ''
+  formDailyStatus.value = work.dailyStatus ?? ''
   formExpectedRelease.value = work.expectedRelease ?? ''
   formHypeLevel.value = work.hypeLevel ?? ''
   const linkedPrequel = work.prequelWorkId
@@ -884,13 +1062,33 @@ async function uploadSingleImageFile(file: File): Promise<string> {
   }
 
   if (localFsMode.value) {
-    const dataUrl = await readFileAsDataUrl(file)
+    let uploadDataUrl: string
+    let uploadMime = mime
+
+    // Optimize static non-GIF uploads to crisp <=960px WebP so multi-MB raw PNG/JPGs never bloat git/Pages
+    if (mime !== 'image/gif') {
+      try {
+        const compressed = await compressImageToDataUrl(file, 960, 0.86)
+        const rawDataUrl = await readFileAsDataUrl(file)
+        if (compressed.length < rawDataUrl.length) {
+          uploadDataUrl = compressed
+          uploadMime = compressed.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg'
+        } else {
+          uploadDataUrl = rawDataUrl
+        }
+      } catch {
+        uploadDataUrl = await readFileAsDataUrl(file)
+      }
+    } else {
+      uploadDataUrl = await readFileAsDataUrl(file)
+    }
+
     const res = await fetch(apiUrl('poster/upload'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        mimeType: mime,
-        dataBase64: dataUrl
+        mimeType: uploadMime,
+        dataBase64: uploadDataUrl
       })
     })
     const payload = (await res.json()) as { ok?: boolean; poster?: string; error?: string }
@@ -1021,7 +1219,14 @@ async function submitWorkForm() {
 
   const note = formNote.value.replace(/\r\n/g, '\n').trim()
   const tags = normalizeOvoWorkTags(formTags.value, categories.value)
-  const anticipated = formAnticipated.value === true
+  const anticipated = formStatus.value === 'anticipated'
+  const dailyActive = formStatus.value === 'daily'
+  const dailyFreq: OvoDailyFreq | undefined =
+    dailyActive && formDailyFreq.value ? formDailyFreq.value : undefined
+  const dailyStatus =
+    dailyActive && formDailyStatus.value.trim()
+      ? formDailyStatus.value.trim().slice(0, 24)
+      : undefined
   const expectedRelease =
     anticipated && formExpectedRelease.value.trim()
       ? formExpectedRelease.value.trim().slice(0, 32)
@@ -1053,6 +1258,9 @@ async function submitWorkForm() {
           images,
           ...(note ? { note } : {}),
           tags,
+          ...(dailyActive ? { dailyActive: true } : {}),
+          ...(dailyFreq ? { dailyFreq } : {}),
+          ...(dailyStatus ? { dailyStatus } : {}),
           ...(anticipated ? { anticipated: true } : {}),
           ...(expectedRelease ? { expectedRelease } : {}),
           ...(hypeLevel ? { hypeLevel } : {}),
@@ -1073,6 +1281,9 @@ async function submitWorkForm() {
         images,
         ...(note ? { note } : {}),
         tags,
+        ...(dailyActive ? { dailyActive: true } : {}),
+        ...(dailyFreq ? { dailyFreq } : {}),
+        ...(dailyStatus ? { dailyStatus } : {}),
         ...(anticipated ? { anticipated: true } : {}),
         ...(expectedRelease ? { expectedRelease } : {}),
         ...(hypeLevel ? { hypeLevel } : {}),
@@ -1098,6 +1309,9 @@ async function submitWorkForm() {
       images,
       note,
       tags,
+      dailyActive,
+      dailyFreq: dailyFreq ?? '',
+      dailyStatus: dailyStatus ?? '',
       anticipated,
       expectedRelease: expectedRelease ?? '',
       hypeLevel: hypeLevel ?? '',
@@ -1214,8 +1428,8 @@ async function createMajorCategory(
     return null
   }
   const key = normalizeCategoryNameKey(name)
-  if (key === '综合' || key === '未分类' || key === '备受期待') {
-    onError('「综合」、「备受期待」和「未分类」为系统保留标签名。')
+  if (key === '综合' || key === '未分类' || key === '备受期待' || key === '日活区' || key === '日活') {
+    onError('「综合」、「日活区」、「备受期待」和「未分类」为系统保留标签名。')
     return null
   }
   if (categories.value.some(c => normalizeCategoryNameKey(c.name) === key)) {
@@ -1293,8 +1507,8 @@ async function saveRenameMajor(cat: OvoCategory) {
     return
   }
   const key = normalizeCategoryNameKey(name)
-  if (key === '综合' || key === '未分类' || key === '备受期待') {
-    catModalError.value = '「综合」、「备受期待」和「未分类」为系统保留标签名。'
+  if (key === '综合' || key === '未分类' || key === '备受期待' || key === '日活区' || key === '日活') {
+    catModalError.value = '「综合」、「日活区」、「备受期待」和「未分类」为系统保留标签名。'
     return
   }
   if (categories.value.some(c => c.id !== cat.id && normalizeCategoryNameKey(c.name) === key)) {
@@ -1581,8 +1795,8 @@ function exportOvoJson() {
           <button
             type="button"
             class="tag-rect tag-major tag-all"
-            :class="{ active: !anticipatedOnly && activeFilter.type === 'all' }"
-            :aria-pressed="!anticipatedOnly && activeFilter.type === 'all'"
+            :class="{ active: statusFilter === 'all' && !hideDailyOnly && activeFilter.type === 'all' }"
+            :aria-pressed="statusFilter === 'all' && !hideDailyOnly && activeFilter.type === 'all'"
             @click="selectAll"
           >
             <span class="tag-label">综合</span>
@@ -1591,9 +1805,24 @@ function exportOvoJson() {
 
           <button
             type="button"
+            class="tag-rect tag-major tag-daily"
+            :class="{ active: statusFilter === 'daily' }"
+            :aria-pressed="statusFilter === 'daily'"
+            title="筛选当前还在常玩、追更或持续关注的日活区作品，可与大类和小类叠加"
+            @click="selectDailyActive"
+          >
+            <span class="tag-label tag-label-with-dot">
+              <span class="daily-dot" aria-hidden="true" />
+              <span>日活区</span>
+            </span>
+            <span class="tag-count">{{ dailyActiveCount }}</span>
+          </button>
+
+          <button
+            type="button"
             class="tag-rect tag-major tag-anticipated"
-            :class="{ active: anticipatedOnly }"
-            :aria-pressed="anticipatedOnly"
+            :class="{ active: statusFilter === 'anticipated' }"
+            :aria-pressed="statusFilter === 'anticipated'"
             title="筛选尚未上映或发售的后续作品 / 备受期待作品，可与大类和小类叠加"
             @click="selectAnticipated"
           >
@@ -1623,7 +1852,7 @@ function exportOvoJson() {
           </button>
 
           <button
-            v-if="!showCategories && activeFilter.type !== 'all'"
+            v-if="!showCategories && (activeFilter.type !== 'all' || hideDailyOnly)"
             type="button"
             class="active-filter-chip"
             :aria-label="`清除筛选：${activeFilterLabel}`"
@@ -1654,6 +1883,16 @@ function exportOvoJson() {
 
           <button type="button" class="btn-primary btn-sm" @click="openCreateWorkModal">
             + 添加作品
+          </button>
+
+          <button
+            v-if="!localFsMode && hasBrowserOverride"
+            type="button"
+            class="ghost-btn"
+            title="清除浏览器本地草稿并恢复为站点最新发布的数据"
+            @click="resetBrowserDataToDefault"
+          >
+            恢复站点最新
           </button>
 
           <button
@@ -1782,9 +2021,23 @@ function exportOvoJson() {
         当前分类：<strong>{{ activeFilterLabel }}</strong>
         · 显示 <strong>{{ filteredWorks.length }}</strong> / {{ works.length }} 部作品
       </span>
-      <span v-if="statusToast" class="ovo-toast" role="status" aria-live="polite">
-        {{ statusToast }}
-      </span>
+      <div class="ovo-meta-right">
+        <span v-if="statusToast" class="ovo-toast" role="status" aria-live="polite">
+          {{ statusToast }}
+        </span>
+        <button
+          v-if="statusFilter === 'all'"
+          type="button"
+          class="meta-filter-toggle"
+          :class="{ active: hideDailyOnly }"
+          :aria-pressed="hideDailyOnly"
+          title="隐藏日活区作品，仅查看其他归档作品"
+          @click="toggleHideDailyOnly"
+        >
+          <span>{{ hideDailyOnly ? '✓ 仅看其他（非日活）' : '仅看其他（非日活）' }}</span>
+          <span class="meta-toggle-count">{{ nonDailyCount }}</span>
+        </button>
+      </div>
     </div>
 
     <!-- 作品海报卡片网格 -->
@@ -1818,7 +2071,13 @@ function exportOvoJson() {
               <span class="placeholder-glyph" aria-hidden="true">{{ getInitialGlyph(work.title) }}</span>
               <span class="placeholder-hint">暂无海报</span>
             </div>
-            <span v-if="work.anticipated" class="ovo-card-anticipated-badge">
+            <span v-if="work.dailyActive" class="ovo-card-daily-badge">
+              <span class="daily-dot" aria-hidden="true" />
+              <span class="ovo-badge-text">{{
+                work.dailyStatus || (work.dailyFreq ? ovoDailyFreqShortLabels[work.dailyFreq] : '日活')
+              }}</span>
+            </span>
+            <span v-else-if="work.anticipated" class="ovo-card-anticipated-badge">
               ★ {{ work.expectedRelease || '备受期待' }}
             </span>
             <span class="ovo-card-hover-hint" aria-hidden="true">查看详情</span>
@@ -1838,7 +2097,7 @@ function exportOvoJson() {
         </p>
         <div class="empty-actions">
           <button
-            v-if="anticipatedOnly || activeFilter.type !== 'all' || searchQuery.trim()"
+            v-if="statusFilter !== 'all' || hideDailyOnly || activeFilter.type !== 'all' || searchQuery.trim()"
             type="button"
             class="btn-secondary btn-sm"
             @click="selectAll(); searchQuery = ''"
@@ -1887,11 +2146,20 @@ function exportOvoJson() {
                 />
 
                 <span
-                  v-if="viewingWork.anticipated || viewingActiveImage === viewingWork.poster"
+                  v-if="viewingWork.dailyActive || viewingWork.anticipated || viewingActiveImage === viewingWork.poster"
                   class="view-cover-badge"
-                  :class="{ 'is-anticipated': viewingWork.anticipated }"
+                  :class="{
+                    'is-daily': viewingWork.dailyActive,
+                    'is-anticipated': viewingWork.anticipated
+                  }"
                 >
-                  <template v-if="viewingWork.anticipated && viewingActiveImage === viewingWork.poster">
+                  <template v-if="viewingWork.dailyActive && viewingActiveImage === viewingWork.poster">
+                    <span class="daily-dot" aria-hidden="true" /> 日活 · 封面海报
+                  </template>
+                  <template v-else-if="viewingWork.dailyActive">
+                    <span class="daily-dot" aria-hidden="true" /> 日活
+                  </template>
+                  <template v-else-if="viewingWork.anticipated && viewingActiveImage === viewingWork.poster">
                     ★ 备受期待 · 封面海报
                   </template>
                   <template v-else-if="viewingWork.anticipated">★ 备受期待</template>
@@ -1951,6 +2219,8 @@ function exportOvoJson() {
                     :src="resolvePosterSrc(imgUrl)"
                     :alt="`${viewingWork.title} 缩略图 ${idx + 1}`"
                     class="view-thumb-img"
+                    loading="lazy"
+                    decoding="async"
                   />
                   <span v-if="imgUrl === viewingWork.poster" class="view-thumb-cover-tag">封面</span>
                 </button>
@@ -1962,13 +2232,46 @@ function exportOvoJson() {
           <!-- 下半部：名称、收录日期、所属分类、个人简评 -->
           <div class="view-info-section">
             <div class="view-title-row">
-              <h1 id="ovo-view-dialog-title" class="view-work-title">{{ viewingWork.title }}</h1>
-              <span
-                class="view-date"
-                :title="`创建于 ${viewingWork.createdAt}${viewingWork.updatedAt !== viewingWork.createdAt ? ` · 更新于 ${viewingWork.updatedAt}` : ''}`"
+              <h2 id="ovo-view-dialog-title" class="view-work-title">{{ viewingWork.title }}</h2>
+              <div class="view-title-meta">
+                <button
+                  v-if="!viewingWork.dailyActive && !viewingWork.anticipated"
+                  type="button"
+                  class="view-quick-daily-btn"
+                  :disabled="togglingDailyWork"
+                  @click="toggleViewingDailyActive(true)"
+                >
+                  <span class="daily-dot" aria-hidden="true" />
+                  <span>{{ togglingDailyWork ? '处理中…' : '加入日活' }}</span>
+                </button>
+                <span
+                  class="view-date"
+                  :title="`创建于 ${viewingWork.createdAt}${viewingWork.updatedAt !== viewingWork.createdAt ? ` · 更新于 ${viewingWork.updatedAt}` : ''}`"
+                >
+                  收录于 {{ formatShortDate(viewingWork.createdAt) }}
+                </span>
+              </div>
+            </div>
+
+            <!-- 日活区专属状态栏 + 一键移出日活 -->
+            <div v-if="viewingWork.dailyActive" class="view-daily-bar">
+              <div class="view-daily-meta">
+                <span class="view-daily-pill">
+                  <span class="daily-dot" aria-hidden="true" />
+                  <span>{{ viewingWork.dailyFreq ? ovoDailyFreqLabels[viewingWork.dailyFreq] : '日活区' }}</span>
+                </span>
+                <span v-if="viewingWork.dailyStatus" class="view-daily-status-text">
+                  {{ viewingWork.dailyStatus }}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="view-daily-leave-btn"
+                :disabled="togglingDailyWork"
+                @click="toggleViewingDailyActive(false)"
               >
-                收录于 {{ formatShortDate(viewingWork.createdAt) }}
-              </span>
+                {{ togglingDailyWork ? '处理中…' : '移出日活' }}
+              </button>
             </div>
 
             <!-- 备受期待专属状态栏 + 一键移入正式收藏 -->
@@ -2003,7 +2306,7 @@ function exportOvoJson() {
             </div>
 
             <div
-              v-else-if="viewingPrequelWork || viewingWork.prequelTitle"
+              v-if="!viewingWork.anticipated && (viewingPrequelWork || viewingWork.prequelTitle)"
               class="view-prequel-line"
             >
               <span class="view-meta-label">前作</span>
@@ -2051,14 +2354,24 @@ function exportOvoJson() {
                   :key="sequel.id"
                   type="button"
                   class="view-sequel-item"
-                  :class="{ 'is-anticipated': sequel.anticipated }"
+                  :class="{
+                    'is-anticipated': sequel.anticipated,
+                    'is-daily': sequel.dailyActive
+                  }"
                   @click="jumpToWorkInView(sequel)"
                 >
                   <span class="view-sequel-title">
-                    <template v-if="sequel.anticipated">★ </template>{{ sequel.title }}
+                    <span v-if="sequel.dailyActive" class="daily-dot daily-dot-inline" aria-hidden="true" />
+                    <template v-else-if="sequel.anticipated">★ </template>{{ sequel.title }}
                   </span>
                   <span class="view-sequel-meta">
-                    {{ sequel.anticipated ? (sequel.expectedRelease || '备受期待') : '已收录' }} →
+                    {{
+                      sequel.dailyActive
+                        ? (sequel.dailyStatus || '日活中')
+                        : sequel.anticipated
+                          ? (sequel.expectedRelease || '备受期待')
+                          : '已收录'
+                    }} →
                   </span>
                 </button>
               </div>
@@ -2102,9 +2415,9 @@ function exportOvoJson() {
     >
       <div class="dialog-shell">
         <header class="dialog-header">
-          <h1 id="ovo-work-dialog-title" class="dialog-title">
+          <h2 id="ovo-work-dialog-title" class="dialog-title">
             {{ editingWorkId ? '编辑作品与标签' : '添加新作品' }}
-          </h1>
+          </h2>
           <button
             type="button"
             class="dialog-close-btn"
@@ -2272,20 +2585,86 @@ function exportOvoJson() {
             </div>
           </div>
 
-          <!-- 备受期待 / 后续作品状态配置 -->
-          <div class="anticipated-form-section" :class="{ 'is-active': formAnticipated }">
-            <label class="anticipated-toggle-row" for="ovo-work-anticipated">
-              <input
-                id="ovo-work-anticipated"
-                v-model="formAnticipated"
-                type="checkbox"
-                class="anticipated-checkbox"
-              />
-              <span class="anticipated-toggle-title">★ 标记为「备受期待 / 后续作品」</span>
-              <span class="anticipated-toggle-hint">尚未上映或发售的续作、新作</span>
-            </label>
+          <!-- 作品状态配置：普通收藏 / 日活区 / 备受期待（三选一互斥） -->
+          <div
+            class="work-status-section"
+            :class="{
+              'is-daily': formStatus === 'daily',
+              'is-anticipated': formStatus === 'anticipated'
+            }"
+          >
+            <div class="work-status-head">
+              <span class="form-label">参与状态</span>
+              <span class="work-status-hint">
+                <template v-if="formStatus === 'daily'">当前常玩、追更或持续关注的作品</template>
+                <template v-else-if="formStatus === 'anticipated'">尚未上映或发售的续作、新作</template>
+                <template v-else>常规归档收藏，可随时一键切换进出日活区</template>
+              </span>
+            </div>
 
-            <div v-if="formAnticipated" class="anticipated-fields-grid">
+            <div class="status-segment-row" role="group" aria-label="选择作品状态">
+              <button
+                type="button"
+                class="status-segment-btn"
+                :class="{ active: formStatus === 'normal' }"
+                :aria-pressed="formStatus === 'normal'"
+                @click="formStatus = 'normal'"
+              >
+                普通收藏
+              </button>
+              <button
+                type="button"
+                class="status-segment-btn status-segment-daily"
+                :class="{ active: formStatus === 'daily' }"
+                :aria-pressed="formStatus === 'daily'"
+                @click="formStatus = 'daily'"
+              >
+                <span class="daily-dot" aria-hidden="true" />
+                <span>日活区</span>
+              </button>
+              <button
+                type="button"
+                class="status-segment-btn status-segment-anticipated"
+                :class="{ active: formStatus === 'anticipated' }"
+                :aria-pressed="formStatus === 'anticipated'"
+                @click="formStatus = 'anticipated'"
+              >
+                <span>★ 备受期待</span>
+              </button>
+            </div>
+
+            <div v-if="formStatus === 'daily'" class="daily-fields-grid">
+              <div class="form-field">
+                <span class="form-label">参与频率（可选）</span>
+                <div class="daily-freq-row" role="group" aria-label="选择日活参与频率">
+                  <button
+                    v-for="freq in (['daily', 'weekly', 'often'] as const)"
+                    :key="freq"
+                    type="button"
+                    class="daily-option-btn"
+                    :class="{ active: formDailyFreq === freq }"
+                    :aria-pressed="formDailyFreq === freq"
+                    @click="formDailyFreq = formDailyFreq === freq ? '' : freq"
+                  >
+                    {{ ovoDailyFreqLabels[freq] }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label for="ovo-work-daily-status" class="form-label">当前近况（可选）</label>
+                <input
+                  id="ovo-work-daily-status"
+                  v-model="formDailyStatus"
+                  type="text"
+                  class="form-input form-input-sm"
+                  placeholder="例如：每日清体力、追更第6季、开黑常驻"
+                  maxlength="24"
+                />
+              </div>
+            </div>
+
+            <div v-if="formStatus === 'anticipated'" class="anticipated-fields-grid">
               <div class="form-field">
                 <label for="ovo-work-expected" class="form-label">预计上线 / 发售（可选）</label>
                 <input
@@ -2314,22 +2693,22 @@ function exportOvoJson() {
                   </button>
                 </div>
               </div>
+            </div>
 
-              <div class="form-field anticipated-field-full">
-                <label for="ovo-work-prequel" class="form-label">关联前作（可选）</label>
-                <input
-                  id="ovo-work-prequel"
-                  v-model="formPrequelInput"
-                  type="text"
-                  list="ovo-prequel-datalist"
-                  class="form-input form-input-sm"
-                  placeholder="可从已有作品中选择，或直接手填前作名称（如：葬送的芙莉莲）"
-                  maxlength="60"
-                />
-                <datalist id="ovo-prequel-datalist">
-                  <option v-for="cand in prequelCandidates" :key="cand.id" :value="cand.title" />
-                </datalist>
-              </div>
+            <div class="form-field anticipated-field-full">
+              <label for="ovo-work-prequel" class="form-label">关联前作（可选，支持已发售续作与待上映新作）</label>
+              <input
+                id="ovo-work-prequel"
+                v-model="formPrequelInput"
+                type="text"
+                list="ovo-prequel-datalist"
+                class="form-input form-input-sm"
+                placeholder="可从已有作品中选择，或直接手填前作名称（如：葬送的芙莉莲）"
+                maxlength="60"
+              />
+              <datalist id="ovo-prequel-datalist">
+                <option v-for="cand in prequelCandidates" :key="cand.id" :value="cand.title" />
+              </datalist>
             </div>
           </div>
 
@@ -2515,7 +2894,7 @@ function exportOvoJson() {
     >
       <div class="dialog-shell">
         <header class="dialog-header">
-          <h1 id="ovo-cat-dialog-title" class="dialog-title">管理分类标签</h1>
+          <h2 id="ovo-cat-dialog-title" class="dialog-title">管理分类标签</h2>
           <button
             type="button"
             class="dialog-close-btn"
@@ -2757,7 +3136,16 @@ function exportOvoJson() {
           </ul>
           <p v-else class="manage-sub-empty">没有匹配到相关分类。</p>
 
-          <!-- 系统保留：备受期待与未分类说明 -->
+          <!-- 系统保留：日活区、备受期待与未分类说明 -->
+          <div class="uncat-system-note">
+            <span class="cat-major-rect cat-daily-rect">
+              <span class="daily-dot daily-dot-inline" aria-hidden="true" />日活区
+            </span>
+            <span class="uncat-system-desc">
+              独立状态标签（当前 {{ dailyActiveCount }} 部作品）· 区分当前常玩/追更与归档作品，支持详情页一键进出日活并与大类/小类叠加筛选
+            </span>
+          </div>
+
           <div class="uncat-system-note">
             <span class="cat-major-rect cat-anticipated-rect">★ 备受期待</span>
             <span class="uncat-system-desc">
@@ -2871,6 +3259,67 @@ function exportOvoJson() {
 
 .tag-uncategorized.active {
   border-style: solid;
+}
+
+.tag-daily {
+  border-color: rgba(5, 150, 105, 0.55);
+  background: rgba(16, 185, 129, 0.07);
+  color: #047857;
+}
+
+.dark .tag-daily {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.11);
+  color: #34d399;
+}
+
+.tag-daily:hover {
+  border-color: #059669;
+  background: rgba(16, 185, 129, 0.14);
+  color: #065f46;
+}
+
+.dark .tag-daily:hover {
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.2);
+  color: #a7f3d0;
+}
+
+.tag-daily.active {
+  border-color: #047857;
+  background: #047857;
+  color: #fff;
+}
+
+.dark .tag-daily.active {
+  border-color: #10b981;
+  background: #10b981;
+  color: #0f172a;
+}
+
+.tag-label-with-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.daily-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.daily-dot-inline {
+  margin-inline-end: 5px;
+  vertical-align: middle;
+  color: #059669;
+}
+
+.dark .daily-dot-inline {
+  color: #34d399;
 }
 
 .tag-anticipated {
@@ -3152,6 +3601,49 @@ function exportOvoJson() {
   color: var(--vp-c-text-1);
 }
 
+.ovo-meta-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.meta-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 28px;
+  padding: 3px 10px;
+  border: 1px dashed var(--vp-c-border);
+  border-radius: 4px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.meta-filter-toggle:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.meta-filter-toggle.active {
+  border-style: solid;
+  border-color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+}
+
+.meta-toggle-count {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+}
+
 .ovo-toast {
   padding: 2px 9px;
   border-radius: 4px;
@@ -3265,6 +3757,31 @@ function exportOvoJson() {
 .placeholder-hint {
   font-size: 12px;
   color: var(--vp-c-text-3);
+}
+
+.ovo-card-daily-badge {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-inline-size: calc(100% - 16px);
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.8);
+  backdrop-filter: blur(4px);
+  color: #6ee7b7;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.ovo-badge-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ovo-card-anticipated-badge {
@@ -4069,6 +4586,17 @@ function exportOvoJson() {
   font-size: 13px;
 }
 
+.cat-daily-rect {
+  border-color: rgba(5, 150, 105, 0.55);
+  color: #047857;
+  font-size: 13px;
+}
+
+.dark .cat-daily-rect {
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #34d399;
+}
+
 .cat-anticipated-rect {
   border-color: rgba(217, 119, 6, 0.55);
   color: #b45309;
@@ -4080,8 +4608,8 @@ function exportOvoJson() {
   color: #fbbf24;
 }
 
-/* 作品表单：备受期待配置区 */
-.anticipated-form-section {
+/* 作品表单：三态参与状态配置区（普通收藏 / 日活区 / 备受期待） */
+.work-status-section {
   margin-top: 14px;
   padding: 12px 14px;
   border: 1px solid var(--vp-c-divider);
@@ -4090,40 +4618,171 @@ function exportOvoJson() {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.anticipated-form-section.is-active {
+.work-status-section.is-daily {
+  border-color: rgba(5, 150, 105, 0.48);
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.dark .work-status-section.is-daily {
+  border-color: rgba(52, 211, 153, 0.4);
+  background: rgba(16, 185, 129, 0.09);
+}
+
+.work-status-section.is-anticipated {
   border-color: rgba(217, 119, 6, 0.5);
   background: rgba(245, 158, 11, 0.06);
 }
 
-.dark .anticipated-form-section.is-active {
+.dark .work-status-section.is-anticipated {
   border-color: rgba(251, 191, 36, 0.4);
   background: rgba(245, 158, 11, 0.09);
 }
 
-.anticipated-toggle-row {
+.work-status-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  cursor: pointer;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-bottom: 10px;
 }
 
-.anticipated-checkbox {
-  inline-size: 16px;
-  block-size: 16px;
-  accent-color: #d97706;
-  cursor: pointer;
-}
-
-.anticipated-toggle-title {
-  color: var(--vp-c-text-1);
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.anticipated-toggle-hint {
+.work-status-hint {
   color: var(--vp-c-text-3);
   font-size: 12px;
+}
+
+.status-segment-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.status-segment-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: 34px;
+  padding: 5px 10px;
+  border: 1.5px solid var(--vp-c-border);
+  border-radius: 5px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.status-segment-btn:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.status-segment-btn.active {
+  border-color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-1);
+  color: #fff;
+}
+
+.dark .status-segment-btn.active {
+  color: #161618;
+}
+
+.status-segment-daily:hover {
+  border-color: #059669;
+  color: #047857;
+}
+
+.dark .status-segment-daily:hover {
+  border-color: #34d399;
+  color: #34d399;
+}
+
+.status-segment-daily.active {
+  border-color: #047857;
+  background: #047857;
+  color: #fff;
+}
+
+.dark .status-segment-daily.active {
+  border-color: #10b981;
+  background: #10b981;
+  color: #0f172a;
+}
+
+.status-segment-anticipated:hover {
+  border-color: #d97706;
+  color: #b45309;
+}
+
+.dark .status-segment-anticipated:hover {
+  border-color: #fbbf24;
+  color: #fbbf24;
+}
+
+.status-segment-anticipated.active {
+  border-color: #d97706;
+  background: #d97706;
+  color: #fff;
+}
+
+.dark .status-segment-anticipated.active {
+  border-color: #f59e0b;
+  background: #f59e0b;
+  color: #161618;
+}
+
+.daily-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--vp-c-border);
+}
+
+.daily-freq-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.daily-option-btn {
+  min-block-size: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 4px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.daily-option-btn:hover {
+  border-color: #059669;
+  color: #047857;
+}
+
+.dark .daily-option-btn:hover {
+  border-color: #34d399;
+  color: #34d399;
+}
+
+.daily-option-btn.active {
+  border-color: #047857;
+  background: #047857;
+  color: #fff;
+}
+
+.dark .daily-option-btn.active {
+  border-color: #10b981;
+  background: #10b981;
+  color: #0f172a;
 }
 
 .anticipated-fields-grid {
@@ -4137,6 +4796,9 @@ function exportOvoJson() {
 
 .anticipated-field-full {
   grid-column: 1 / -1;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--vp-c-divider);
 }
 
 .hype-pill-row {
@@ -4362,6 +5024,13 @@ function exportOvoJson() {
 
 .view-cover-badge {
   inset-inline-start: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.view-cover-badge.is-daily {
+  color: #6ee7b7;
 }
 
 .view-cover-badge.is-anticipated {
@@ -4487,9 +5156,51 @@ function exportOvoJson() {
 .view-title-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
+  gap: 6px 12px;
+}
+
+.view-title-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.view-quick-daily-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-block-size: 26px;
+  padding: 2px 9px;
+  border: 1px solid rgba(5, 150, 105, 0.5);
+  border-radius: 4px;
+  background: rgba(16, 185, 129, 0.07);
+  color: #047857;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.view-quick-daily-btn:hover {
+  border-color: #047857;
+  background: #047857;
+  color: #fff;
+}
+
+.dark .view-quick-daily-btn {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+  color: #34d399;
+}
+
+.dark .view-quick-daily-btn:hover {
+  border-color: #10b981;
+  background: #10b981;
+  color: #0f172a;
 }
 
 .view-work-title {
@@ -4609,7 +5320,86 @@ function exportOvoJson() {
   font-size: 12.5px;
 }
 
-/* 呈现卡：备受期待状态栏与前作/后续作品跳转 */
+/* 呈现卡：日活区与备受期待状态栏、前作/后续作品跳转 */
+.view-daily-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(5, 150, 105, 0.45);
+  border-radius: 6px;
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.dark .view-daily-bar {
+  border-color: rgba(52, 211, 153, 0.38);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.view-daily-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.view-daily-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: #047857;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.dark .view-daily-pill {
+  background: #10b981;
+  color: #0f172a;
+}
+
+.view-daily-status-text {
+  color: var(--vp-c-text-1);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.view-daily-leave-btn {
+  min-block-size: 28px;
+  padding: 3px 9px;
+  border: 1px solid rgba(5, 150, 105, 0.5);
+  border-radius: 4px;
+  background: var(--vp-c-bg);
+  color: #047857;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.view-daily-leave-btn:hover {
+  border-color: #047857;
+  background: #047857;
+  color: #fff;
+}
+
+.dark .view-daily-leave-btn {
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #34d399;
+}
+
+.dark .view-daily-leave-btn:hover {
+  border-color: #10b981;
+  background: #10b981;
+  color: #0f172a;
+}
+
 .view-anticipated-bar {
   display: flex;
   flex-wrap: wrap;
@@ -4738,6 +5528,16 @@ function exportOvoJson() {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
+.view-sequel-item.is-daily {
+  border-color: rgba(5, 150, 105, 0.45);
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.dark .view-sequel-item.is-daily {
+  border-color: rgba(52, 211, 153, 0.38);
+  background: rgba(16, 185, 129, 0.11);
+}
+
 .view-sequel-item.is-anticipated {
   border-color: rgba(217, 119, 6, 0.45);
   background: rgba(245, 158, 11, 0.06);
@@ -4864,7 +5664,12 @@ function exportOvoJson() {
     grid-template-columns: 1fr;
   }
 
+  .daily-fields-grid,
   .anticipated-fields-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .status-segment-row {
     grid-template-columns: 1fr;
   }
 
@@ -4894,6 +5699,11 @@ function exportOvoJson() {
   .chevron-icon,
   .tag-rect,
   .expand-rect-btn,
+  .meta-filter-toggle,
+  .status-segment-btn,
+  .daily-option-btn,
+  .view-quick-daily-btn,
+  .view-daily-leave-btn,
   .ovo-card-hover-hint {
     transition: none;
   }

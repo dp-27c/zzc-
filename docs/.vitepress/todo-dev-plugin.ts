@@ -5,6 +5,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ViteDevServer } from 'vite'
 import {
+  atomicWriteUtf8,
+  createSerializedRunner,
+  enforceLocalDevApiGuard
+} from './dev-api-guard'
+import {
   formatTodoTimestamp,
   isTodoPriority,
   normalizeTodoList,
@@ -50,8 +55,10 @@ async function readTodosFromDisk(): Promise<TodoItem[]> {
   }
 }
 
+const runTodoSerialized = createSerializedRunner()
+
 async function writeTodosToDisk(todos: TodoItem[]): Promise<void> {
-  await fs.writeFile(todosJsonPath, `${JSON.stringify(todos, null, 2)}\n`, 'utf8')
+  await atomicWriteUtf8(todosJsonPath, `${JSON.stringify(todos, null, 2)}\n`)
 }
 
 function invalidateTodosModule(server: ViteDevServer) {
@@ -80,6 +87,8 @@ export function todoDevPlugin(): Plugin {
         const rawUrl = req.url || ''
         const pathname = rawUrl.split('?')[0]
         if (!pathname.includes('/__todo-api/')) return next()
+
+        if (!enforceLocalDevApiGuard(req, res)) return
 
         if (pathname.endsWith('/__todo-api/health') && req.method === 'GET') {
           sendJson(res, 200, { ok: true, mode: 'local-fs' })
@@ -117,7 +126,10 @@ export function todoDevPlugin(): Plugin {
                 ? body.description.replace(/\r\n/g, '\n').trim()
                 : ''
             const priority: TodoPriority = isTodoPriority(body.priority) ? body.priority : 'medium'
-            const tag = typeof body.tag === 'string' && body.tag.trim() ? body.tag.trim() : undefined
+            const tag =
+              typeof body.tag === 'string' && body.tag.trim()
+                ? body.tag.trim().slice(0, 20)
+                : undefined
             const dueDate = sanitizeDueDate(body.dueDate)
             const now = formatTodoTimestamp()
 
@@ -133,9 +145,12 @@ export function todoDevPlugin(): Plugin {
               updatedAt: now
             }
 
-            const todos = await readTodosFromDisk()
-            const nextTodos = [todo, ...todos]
-            await writeTodosToDisk(nextTodos)
+            const nextTodos = await runTodoSerialized(async () => {
+              const todos = await readTodosFromDisk()
+              const updatedList = [todo, ...todos]
+              await writeTodosToDisk(updatedList)
+              return updatedList
+            })
             invalidateTodosModule(server)
 
             sendJson(res, 200, { ok: true, todo, todos: nextTodos })
@@ -161,69 +176,77 @@ export function todoDevPlugin(): Plugin {
             const id = typeof body.id === 'string' ? body.id.trim() : ''
             if (!id) throw new Error('缺少待办 ID。')
 
-            const todos = await readTodosFromDisk()
-            const index = todos.findIndex(item => item.id === id)
-            if (index < 0) {
+            const result = await runTodoSerialized(async () => {
+              const todos = await readTodosFromDisk()
+              const index = todos.findIndex(item => item.id === id)
+              if (index < 0) return null
+
+              const prev = todos[index]
+              let nextTitle = prev.title
+              if (body.title !== undefined) {
+                if (typeof body.title !== 'string' || !body.title.trim()) {
+                  throw new Error('待办事项标题不能为空。')
+                }
+                nextTitle = body.title.trim()
+              }
+
+              const nextDescription =
+                body.description !== undefined
+                  ? typeof body.description === 'string'
+                    ? body.description.replace(/\r\n/g, '\n').trim()
+                    : prev.description
+                  : prev.description
+
+              const nextCompleted =
+                body.completed !== undefined
+                  ? Boolean(body.completed)
+                  : prev.completed
+
+              const nextPriority: TodoPriority =
+                body.priority !== undefined
+                  ? isTodoPriority(body.priority)
+                    ? body.priority
+                    : prev.priority
+                  : prev.priority
+
+              let nextTag = prev.tag
+              if (body.tag !== undefined) {
+                nextTag =
+                  typeof body.tag === 'string' && body.tag.trim()
+                    ? body.tag.trim().slice(0, 20)
+                    : undefined
+              }
+
+              let nextDueDate = prev.dueDate
+              if (body.dueDate !== undefined) {
+                nextDueDate = sanitizeDueDate(body.dueDate)
+              }
+
+              const updated: TodoItem = {
+                id: prev.id,
+                title: nextTitle,
+                description: nextDescription,
+                completed: nextCompleted,
+                priority: nextPriority,
+                ...(nextTag ? { tag: nextTag } : {}),
+                ...(nextDueDate ? { dueDate: nextDueDate } : {}),
+                createdAt: prev.createdAt,
+                updatedAt: formatTodoTimestamp()
+              }
+
+              const nextTodos = [...todos]
+              nextTodos[index] = updated
+              await writeTodosToDisk(nextTodos)
+              return { updated, nextTodos }
+            })
+
+            if (!result) {
               sendJson(res, 404, { error: '未找到对应的待办事项，可能已被删除。' })
               return
             }
 
-            const prev = todos[index]
-            let nextTitle = prev.title
-            if (body.title !== undefined) {
-              if (typeof body.title !== 'string' || !body.title.trim()) {
-                throw new Error('待办事项标题不能为空。')
-              }
-              nextTitle = body.title.trim()
-            }
-
-            const nextDescription =
-              body.description !== undefined
-                ? typeof body.description === 'string'
-                  ? body.description.replace(/\r\n/g, '\n').trim()
-                  : prev.description
-                : prev.description
-
-            const nextCompleted =
-              body.completed !== undefined
-                ? Boolean(body.completed)
-                : prev.completed
-
-            const nextPriority: TodoPriority =
-              body.priority !== undefined
-                ? isTodoPriority(body.priority)
-                  ? body.priority
-                  : prev.priority
-                : prev.priority
-
-            let nextTag = prev.tag
-            if (body.tag !== undefined) {
-              nextTag = typeof body.tag === 'string' && body.tag.trim() ? body.tag.trim() : undefined
-            }
-
-            let nextDueDate = prev.dueDate
-            if (body.dueDate !== undefined) {
-              nextDueDate = sanitizeDueDate(body.dueDate)
-            }
-
-            const updated: TodoItem = {
-              id: prev.id,
-              title: nextTitle,
-              description: nextDescription,
-              completed: nextCompleted,
-              priority: nextPriority,
-              ...(nextTag ? { tag: nextTag } : {}),
-              ...(nextDueDate ? { dueDate: nextDueDate } : {}),
-              createdAt: prev.createdAt,
-              updatedAt: formatTodoTimestamp()
-            }
-
-            const nextTodos = [...todos]
-            nextTodos[index] = updated
-            await writeTodosToDisk(nextTodos)
             invalidateTodosModule(server)
-
-            sendJson(res, 200, { ok: true, todo: updated, todos: nextTodos })
+            sendJson(res, 200, { ok: true, todo: result.updated, todos: result.nextTodos })
           } catch (err) {
             const message = err instanceof Error ? err.message : '更新待办失败。'
             sendJson(res, 400, { error: message })
@@ -237,16 +260,19 @@ export function todoDevPlugin(): Plugin {
             const id = typeof body.id === 'string' ? body.id.trim() : ''
             if (!id) throw new Error('缺少待办 ID。')
 
-            const todos = await readTodosFromDisk()
-            const nextTodos = todos.filter(item => item.id !== id)
-            if (nextTodos.length === todos.length) {
+            const nextTodos = await runTodoSerialized(async () => {
+              const todos = await readTodosFromDisk()
+              const filtered = todos.filter(item => item.id !== id)
+              if (filtered.length === todos.length) return null
+              await writeTodosToDisk(filtered)
+              return filtered
+            })
+            if (!nextTodos) {
               sendJson(res, 404, { error: '未找到对应的待办事项。' })
               return
             }
 
-            await writeTodosToDisk(nextTodos)
             invalidateTodosModule(server)
-
             sendJson(res, 200, { ok: true, deletedId: id, todos: nextTodos })
           } catch (err) {
             const message = err instanceof Error ? err.message : '删除待办失败。'

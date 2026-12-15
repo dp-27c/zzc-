@@ -1,8 +1,11 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitepress'
 import { algorithmLearningSidebar } from './algorithm-learning'
+import { katexMathPlugin } from './katex-math-plugin'
 import { ovoDevPlugin } from './ovo-dev-plugin'
 import { problemSaverPlugin } from './problem-saver-plugin'
 import { resumeDevPlugin } from './resume-dev-plugin'
+import { tokenizeZh } from './search-tokenizer'
 import { todoDevPlugin } from './todo-dev-plugin'
 import { topicSidebar } from './topic-navigation'
 
@@ -11,11 +14,29 @@ export default defineConfig({
   title: 'zzc 的笔记',
   description: '算法笔记、C++ 模板、题库与生活记录',
   base: '/zzc-/',
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/zzc-/icons/private-space-hand.svg' }]
+  ],
   srcExclude: ['resume/private/**', 'private/private/**'],
   vite: {
-    plugins: [problemSaverPlugin(), resumeDevPlugin(), todoDevPlugin(), ovoDevPlugin()]
+    plugins: [problemSaverPlugin(), resumeDevPlugin(), todoDevPlugin(), ovoDevPlugin()],
+    resolve: {
+      alias: [
+        {
+          // Replace VitePress's hidden default sidebar tree with an empty stub so 190 dead DOM nodes
+          // are not SSR-rendered into every page (~17 MB saved across dist).
+          find: /^.*\/VPSidebarGroup\.vue$/,
+          replacement: fileURLToPath(new URL('./theme/EmptySidebarGroup.vue', import.meta.url))
+        }
+      ]
+    }
   },
-  markdown: { math: true, headers: { level: [2, 3, 4, 5] } },
+  markdown: {
+    headers: { level: [2, 3, 4, 5] },
+    config(md) {
+      md.use(katexMathPlugin)
+    }
+  },
   lastUpdated: true,
   themeConfig: {
     siteTitle: 'zzc',
@@ -83,6 +104,29 @@ export default defineConfig({
     search: {
       provider: 'local',
       options: {
+        miniSearch: {
+          options: {
+            tokenize: tokenizeZh
+          },
+          searchOptions: {
+            combineWith: 'AND',
+            fuzzy: 0.2,
+            prefix: true,
+            boost: { title: 4, text: 2, titles: 1 }
+          }
+        },
+        _render(src, env, md) {
+          const rel = (env.relativePath || '').replace(/\\/g, '/')
+          if (rel.startsWith('private/') || rel.startsWith('resume/')) {
+            return ''
+          }
+          const html = md.render(src, env)
+          if (env.frontmatter?.search === false) {
+            return ''
+          }
+          // Strip rendered KaTeX markup before MiniSearch tokenization to keep index compact and clean
+          return html.replace(/<!--math-->[\s\S]*?<!--\/math-->/g, ' ')
+        },
         translations: {
           button: { buttonText: '全站搜索', buttonAriaLabel: '全站搜索' },
           modal: {

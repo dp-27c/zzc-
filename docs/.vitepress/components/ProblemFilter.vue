@@ -190,15 +190,19 @@ function persistBrowserNotesMap() {
 onMounted(async () => {
   initProblemViewPrefs()
   loadBrowserCache()
-  try {
-    const res = await fetch(apiUrl('health'), { cache: 'no-store' })
-    if (res.ok) {
-      const data = (await res.json()) as { ok?: boolean; mode?: string }
-      localFsMode.value = data.ok === true && data.mode === 'local-fs'
-    } else {
+  if (import.meta.env.DEV) {
+    try {
+      const res = await fetch(apiUrl('health'), { cache: 'no-store' })
+      if (res.ok) {
+        const data = (await res.json()) as { ok?: boolean; mode?: string }
+        localFsMode.value = data.ok === true && data.mode === 'local-fs'
+      } else {
+        localFsMode.value = false
+      }
+    } catch {
       localFsMode.value = false
     }
-  } catch {
+  } else {
     localFsMode.value = false
   }
   if (!localFsMode.value) {
@@ -266,6 +270,7 @@ const tableColumnCount = computed(() => (showDeleteColumn.value ? 8 : 7))
 const usedAlgorithmIds = computed(() => {
   const used = new Set<string>()
   for (const p of allProblems.value) {
+    if (hideUnsolvedTags.value && !p.completed) continue
     for (const id of p.algorithms) used.add(id)
   }
   return used
@@ -338,8 +343,11 @@ const results = computed(() => {
     ) {
       return false
     }
-    if (!selectedAlgorithms.value.every(id => problem.algorithms.includes(id))) {
-      return false
+    if (selectedAlgorithms.value.length > 0) {
+      if (hideUnsolvedTags.value && !problem.completed) return false
+      if (!selectedAlgorithms.value.every(id => problem.algorithms.includes(id))) {
+        return false
+      }
     }
     if (minDiff !== null && Number.isFinite(minDiff)) {
       const diff = numericDifficulty(problem.difficulty)
@@ -372,6 +380,8 @@ const results = computed(() => {
 
 const showsSampleProblems = computed(() => results.value.some(problem => problem.sample))
 
+const revealDraftTags = ref(false)
+
 function resetDraft() {
   draft.value = null
   draftDifficultyInput.value = ''
@@ -380,6 +390,7 @@ function resetDraft() {
   customTagInput.value = ''
   pendingNewTags.value = []
   existingMatch.value = null
+  revealDraftTags.value = false
 }
 
 function applyDraft(resolved: ResolvedProblemDraft, existing: ExistingProblemInfo | null) {
@@ -399,6 +410,8 @@ function applyDraft(resolved: ResolvedProblemDraft, existing: ExistingProblemInf
   customTagInput.value = ''
   pendingNewTags.value = []
   existingMatch.value = existing
+  // Blind-save default: keep auto-fetched tags hidden when anti-spoiler mode is active
+  revealDraftTags.value = !hideUnsolvedTags.value
 }
 
 async function resolveInBrowserFallback(rawUrl: string): Promise<{
@@ -1145,11 +1158,30 @@ function problemHref(problem: LocalCachedProblem): string {
         <div class="preview-tags">
           <div class="preview-tags-header">
             <span class="field-label">算法标签</span>
-            <span class="tag-count">
-              已选 {{ draft.algorithms.length + pendingNewTags.length }} 个
-            </span>
+            <div class="preview-tags-meta">
+              <span class="tag-count">
+                已选 {{ draft.algorithms.length + pendingNewTags.length }} 个
+              </span>
+              <button
+                v-if="hideUnsolvedTags"
+                type="button"
+                class="link-btn"
+                @click="revealDraftTags = !revealDraftTags"
+              >
+                {{ revealDraftTags ? '盲收隐藏标签' : '显示并编辑标签' }}
+              </button>
+            </div>
           </div>
 
+          <div
+            v-if="hideUnsolvedTags && !revealDraftTags"
+            class="blind-save-notice"
+            role="status"
+          >
+            防剧透盲收已开启：已自动匹配 {{ draft.algorithms.length + pendingNewTags.length }} 个标签（暂不展示，保存时仍会完整写入题目文件）。
+          </div>
+
+          <template v-else>
           <div v-if="draft.algorithms.length || pendingNewTags.length" class="selected-tag-chips">
             <button
               v-for="id in draft.algorithms"
@@ -1216,6 +1248,7 @@ function problemHref(problem: LocalCachedProblem): string {
               {{ algo.name }}
             </button>
           </div>
+          </template>
         </div>
 
         <label class="preview-note-label">
@@ -1299,7 +1332,9 @@ function problemHref(problem: LocalCachedProblem): string {
         </label>
       </div>
       <p v-if="!matchingAlgorithms.length" class="algorithm-hint">没有匹配的算法名称。</p>
-      <p class="algorithm-hint">题目须包含所有选中的算法标签。</p>
+      <p class="algorithm-hint">
+        题目须包含所有选中的算法标签{{ hideUnsolvedTags ? '（防剧透开启时，标签筛选仅匹配已完成题目）' : '' }}。
+      </p>
     </fieldset>
 
     <p v-if="showsSampleProblems" class="problem-sample-notice">{{ sampleNotice }}</p>
@@ -1321,15 +1356,49 @@ function problemHref(problem: LocalCachedProblem): string {
     </div>
     <div class="result-bar">
       <p class="result-count" role="status">共 {{ results.length }} 道题</p>
-      <button
-        type="button"
-        class="mobile-spoiler-btn"
-        :class="{ 'is-active': hideUnsolvedTags }"
-        :aria-pressed="hideUnsolvedTags"
-        @click="toggleHideUnsolvedTags"
-      >
-        {{ hideUnsolvedTags ? '未完成标签：已隐藏（点击显示）' : '未完成标签：已显示（点击隐藏）' }}
-      </button>
+      <div class="mobile-aside-controls">
+        <span class="mobile-progress-pill" aria-label="刷题进度">
+          已完成 {{ problemViewStats.completed }}/{{ problemViewStats.total }}
+        </span>
+        <div class="mobile-status-group" role="group" aria-label="按完成状态筛选">
+          <button
+            type="button"
+            class="mobile-status-btn"
+            :class="{ 'is-active': completionFilter === 'all' }"
+            :aria-pressed="completionFilter === 'all'"
+            @click="completionFilter = 'all'"
+          >
+            全部
+          </button>
+          <button
+            type="button"
+            class="mobile-status-btn"
+            :class="{ 'is-active': completionFilter === 'todo' }"
+            :aria-pressed="completionFilter === 'todo'"
+            @click="completionFilter = 'todo'"
+          >
+            未完成 ({{ problemViewStats.uncompleted }})
+          </button>
+          <button
+            type="button"
+            class="mobile-status-btn"
+            :class="{ 'is-active': completionFilter === 'done' }"
+            :aria-pressed="completionFilter === 'done'"
+            @click="completionFilter = 'done'"
+          >
+            已完成 ({{ problemViewStats.completed }})
+          </button>
+        </div>
+        <button
+          type="button"
+          class="mobile-spoiler-btn"
+          :class="{ 'is-active': hideUnsolvedTags }"
+          :aria-pressed="hideUnsolvedTags"
+          @click="toggleHideUnsolvedTags"
+        >
+          {{ hideUnsolvedTags ? '未完成标签：已隐藏' : '未完成标签：已显示' }}
+        </button>
+      </div>
     </div>
 
     <div v-if="results.length" class="table-wrap">
@@ -2338,6 +2407,49 @@ function problemHref(problem: LocalCachedProblem): string {
   gap: 8px;
 }
 
+.mobile-aside-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mobile-progress-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mobile-status-group {
+  display: inline-flex;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--vp-c-bg-soft);
+}
+
+.mobile-status-btn {
+  padding: 3px 9px;
+  border: 0;
+  background: transparent;
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mobile-status-btn + .mobile-status-btn {
+  border-left: 1px solid var(--vp-c-divider);
+}
+
+.mobile-status-btn.is-active {
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+}
+
 .mobile-spoiler-btn {
   padding: 4px 10px;
   border: 1px solid var(--vp-c-divider);
@@ -2355,8 +2467,24 @@ function problemHref(problem: LocalCachedProblem): string {
   color: var(--vp-c-brand-1);
 }
 
+.preview-tags-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.blind-save-notice {
+  padding: 10px 12px;
+  border: 1px dashed var(--vp-c-brand-1);
+  border-radius: 8px;
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-text-1);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
 @media (min-width: 1280px) {
-  .mobile-spoiler-btn {
+  .mobile-aside-controls {
     display: none;
   }
 }

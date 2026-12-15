@@ -3,6 +3,7 @@ import {
   packPasswordVault,
   sanitizeAccountVaultData,
   sha256Bytes,
+  sha256Hex,
   signOwnerToken,
   signPdfToken,
   toBase64Url,
@@ -35,9 +36,26 @@ import {
 
 const RATE_LIMIT_MAX = 10
 const RATE_LIMIT_WINDOW_MS = 15 * 60_000
+const RATE_LIMIT_MAX_ENTRIES = 500
 const TOKEN_TTL_SEC = 1800
 const VAULT_CACHE_TTL_MS = 5 * 60_000
+const MAX_UNLOCK_PAYLOAD_BYTES = 8 * 1024
 const MAX_ACCOUNT_PAYLOAD_BYTES = 512 * 1024
+
+class PayloadTooLargeError extends Error {
+  constructor(message = '请求体过大。') {
+    super(message)
+    this.name = 'PayloadTooLargeError'
+  }
+}
+
+class VaultConflictError extends Error {
+  constructor(currentVault) {
+    super('密码箱数据已在其他标签页或设备上更新，请刷新最新数据后再保存。')
+    this.name = 'VaultConflictError'
+    this.currentVault = currentVault
+  }
+}
 
 const isolateFailures = new Map()
 let cachedResumeVault = null
@@ -125,30 +143,86 @@ function checkIsolateRateLimit(ip) {
   return { limited: false, retryAfterSec: 0 }
 }
 
+function pruneIsolateFailures(now) {
+  if (isolateFailures.size <= RATE_LIMIT_MAX_ENTRIES) return
+  const cutoff = now - RATE_LIMIT_WINDOW_MS
+  for (const [key, list] of isolateFailures.entries()) {
+    const active = list.filter(ts => ts > cutoff)
+    if (active.length === 0) isolateFailures.delete(key)
+    else isolateFailures.set(key, active)
+  }
+  while (isolateFailures.size > RATE_LIMIT_MAX_ENTRIES) {
+    const oldestKey = isolateFailures.keys().next().value
+    if (oldestKey === undefined) break
+    isolateFailures.delete(oldestKey)
+  }
+}
+
 function recordFailure(ip) {
   const now = Date.now()
+  pruneIsolateFailures(now)
   const cutoff = now - RATE_LIMIT_WINDOW_MS
   const list = (isolateFailures.get(ip) || []).filter(ts => ts > cutoff)
   list.push(now)
   isolateFailures.set(ip, list)
 }
 
+async function readBoundedJson(request, maxBytes) {
+  const declaredLen = Number(request.headers.get('Content-Length') || '0')
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    throw new PayloadTooLargeError()
+  }
+
+  if (!request.body) return {}
+  const reader = request.body.getReader()
+  const chunks = []
+  let total = 0
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel()
+        throw new PayloadTooLargeError()
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    merged.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+
+  const text = new TextDecoder().decode(merged).trim()
+  return text ? JSON.parse(text) : {}
+}
+
 async function readBindingBytes(env, key) {
   if (env.RESUME_BUCKET) {
     const obj = await env.RESUME_BUCKET.get(key)
     if (!obj) return null
+    const bytes = new Uint8Array(await obj.arrayBuffer())
     return {
-      etag: obj.httpEtag || String(Date.now()),
-      bytes: new Uint8Array(await obj.arrayBuffer())
+      etag: obj.httpEtag || (await sha256Hex(bytes)),
+      bytes
     }
   }
 
   if (env.RESUME_KV) {
     const buf = await env.RESUME_KV.get(key, { type: 'arrayBuffer' })
     if (!buf) return null
+    const bytes = new Uint8Array(buf)
     return {
-      etag: `kv-${buf.byteLength}-${buf.byteLength > 0 ? new Uint8Array(buf)[buf.byteLength - 1] : 0}`,
-      bytes: new Uint8Array(buf)
+      etag: `kv-${await sha256Hex(bytes)}`,
+      bytes
     }
   }
 
@@ -200,7 +274,7 @@ async function getUnpackedAccountVault(env) {
   const key = (env.ACCOUNTS_VAULT_KEY || 'accounts.vault').trim()
   const found = await readBindingBytes(env, key)
   if (!found) {
-    return { version: 1, updatedAt: '', items: [] }
+    return { version: 1, revision: 0, updatedAt: '', items: [] }
   }
 
   if (cachedAccountVault && cachedAccountVault.etag === found.etag) {
@@ -213,26 +287,45 @@ async function getUnpackedAccountVault(env) {
   return sanitized
 }
 
-async function saveEncryptedAccountVault(env, rawVault) {
+async function saveEncryptedAccountVault(env, rawVault, expectedRevision = undefined) {
   const secret = getAccountsSecret(env)
   if (!secret) throw new Error('未配置加密密钥 ACCOUNTS_VAULT_SECRET / RESUME_VAULT_SECRET。')
 
+  // Verify existing vault is readable before overwriting and enforce optimistic concurrency
+  const currentVault = await getUnpackedAccountVault(env)
+  const currentRevision = currentVault.revision ?? 0
+  if (
+    typeof expectedRevision === 'number' &&
+    Number.isInteger(expectedRevision) &&
+    expectedRevision !== currentRevision
+  ) {
+    throw new VaultConflictError(currentVault)
+  }
+
   const key = (env.ACCOUNTS_VAULT_KEY || 'accounts.vault').trim()
-  const sanitized = sanitizeAccountVaultData(rawVault)
+  const sanitized = sanitizeAccountVaultData({
+    ...(rawVault && typeof rawVault === 'object' ? rawVault : {}),
+    revision: currentRevision + 1
+  })
   const encryptedBytes = await packPasswordVault({
     vault: sanitized,
     secret,
     iterations: WORKER_SAFE_PBKDF2_ITERATIONS
   })
   await writeBindingBytes(env, key, encryptedBytes)
-  cachedAccountVault = { etag: `written-${Date.now()}`, data: sanitized }
+  const nextEtag = env.RESUME_KV ? `kv-${await sha256Hex(encryptedBytes)}` : await sha256Hex(encryptedBytes)
+  cachedAccountVault = { etag: nextEtag, data: sanitized }
   return sanitized
 }
 
 async function getTokenSecret(env) {
   const explicit = String(env.TOKEN_SECRET || '').trim()
   if (explicit) return explicit
-  return toBase64Url(await sha256Bytes(`resume-token:${env.RESUME_VAULT_SECRET || ''}`))
+  const fallbackSecret = String(env.RESUME_VAULT_SECRET || env.ACCOUNTS_VAULT_SECRET || '').trim()
+  if (fallbackSecret.length < 8) {
+    throw new Error('未配置 TOKEN_SECRET 或有效的加密密钥（至少 8 位），无法签发会话令牌。')
+  }
+  return toBase64Url(await sha256Bytes(`resume-token:${fallbackSecret}`))
 }
 
 function sanitizePdfFilename(raw) {
@@ -243,6 +336,28 @@ function sanitizePdfFilename(raw) {
 
 export default {
   async fetch(request, env) {
+    try {
+      return await handleRequest(request, env)
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          event: 'worker_unhandled_error',
+          path: (() => {
+            try {
+              return new URL(request.url).pathname
+            } catch {
+              return 'unknown'
+            }
+          })(),
+          message: err instanceof Error ? err.message : String(err)
+        })
+      )
+      return jsonResponse(request, env, 500, { error: '服务端处理请求时发生内部错误。' })
+    }
+  }
+}
+
+async function handleRequest(request, env) {
     const { headers, originAllowed } = buildHeaders(request, env)
 
     if (request.method === 'OPTIONS') {
@@ -281,8 +396,11 @@ export default {
 
       let body
       try {
-        body = await request.json()
-      } catch {
+        body = await readBoundedJson(request, MAX_UNLOCK_PAYLOAD_BYTES)
+      } catch (err) {
+        if (err instanceof PayloadTooLargeError) {
+          return jsonResponse(request, env, 413, { error: err.message })
+        }
         return jsonResponse(request, env, 400, { error: '无效的 JSON 请求体。' })
       }
 
@@ -301,8 +419,6 @@ export default {
         return jsonResponse(request, env, 401, { error: '访问密钥不正确，请重试。' })
       }
 
-      isolateFailures.delete(ip)
-
       if (target === 'vault' && scope !== 'owner') {
         return jsonResponse(request, env, 403, {
           error: '当前输入的是简历访客密钥，无权访问密码箱，请输入私人空间主密钥。',
@@ -311,6 +427,8 @@ export default {
         })
       }
 
+      isolateFailures.delete(ip)
+
       const permissions = scope === 'owner' ? ['space', 'vault', 'resume'] : ['resume']
       const tokenSecret = await getTokenSecret(env)
 
@@ -318,7 +436,7 @@ export default {
       let ownerToken
       let accountVault
       let vaultError
-      const vaultWritable = scope === 'owner' && hasStorageBinding(env) && getAccountsSecret(env).length >= 8
+      let vaultWritable = scope === 'owner' && hasStorageBinding(env) && getAccountsSecret(env).length >= 8
       if (scope === 'owner') {
         const ownerTokenPayload = await signOwnerToken(tokenSecret, TOKEN_TTL_SEC)
         ownerToken = ownerTokenPayload.token
@@ -326,8 +444,9 @@ export default {
           accountVault = await getUnpackedAccountVault(env)
         } catch (err) {
           console.error(JSON.stringify({ event: 'unlock_account_vault_error', message: err?.message }))
-          accountVault = { version: 1, updatedAt: '', items: [] }
-          vaultError = '读取云端加密密码箱失败，请检查 Worker 存储绑定与加密密钥。'
+          accountVault = { version: 1, revision: 0, updatedAt: '', items: [] }
+          vaultWritable = false
+          vaultError = '读取云端加密密码箱失败（已自动禁止写入以防覆盖旧数据），请检查 Worker 存储绑定与加密密钥。'
         }
       }
 
@@ -408,28 +527,35 @@ export default {
         })
       }
 
-      const contentLength = Number(request.headers.get('Content-Length') || '0')
-      if (contentLength > MAX_ACCOUNT_PAYLOAD_BYTES) {
-        return jsonResponse(request, env, 413, { error: '密码箱数据体过大。' })
-      }
-
       let body
       try {
-        body = await request.json()
-      } catch {
+        body = await readBoundedJson(request, MAX_ACCOUNT_PAYLOAD_BYTES)
+      } catch (err) {
+        if (err instanceof PayloadTooLargeError) {
+          return jsonResponse(request, env, 413, { error: '密码箱数据体过大。' })
+        }
         return jsonResponse(request, env, 400, { error: '无效的 JSON 请求体。' })
       }
 
       try {
         const rawVault =
           body?.vault && typeof body.vault === 'object' ? body.vault : { items: body?.items }
-        const saved = await saveEncryptedAccountVault(env, rawVault)
+        const expectedRevision =
+          typeof body?.expectedRevision === 'number' ? body.expectedRevision : undefined
+        const saved = await saveEncryptedAccountVault(env, rawVault, expectedRevision)
         return jsonResponse(request, env, 200, {
           ok: true,
           vault: saved,
           writable: true
         })
       } catch (err) {
+        if (err instanceof VaultConflictError) {
+          return jsonResponse(request, env, 409, {
+            error: err.message,
+            code: 'VAULT_CONFLICT',
+            vault: err.currentVault
+          })
+        }
         console.error(JSON.stringify({ event: 'vault_save_error', message: err?.message }))
         return jsonResponse(request, env, 500, { error: '加密并保存密码箱数据失败。' })
       }
@@ -464,5 +590,4 @@ export default {
     }
 
     return jsonResponse(request, env, 404, { error: 'Not Found' })
-  }
 }

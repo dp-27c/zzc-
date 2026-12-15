@@ -13,7 +13,7 @@ vector<Point> Andrew(vector<Point> &pp,int n,int &len)// len 表示最后凸包�
     // const bool operator<(const Point &other) const{
     //     return fabs(x-other.x)<eps?y<other.y:x<other.x;
     // } // 给 Point 结构体的比较器
-    vector<Point> stk(n+1);
+    vector<Point> stk(n+2);
     sort(pp.begin()+1,pp.end());
     stk[1]=pp[1];
     int id=1;
@@ -32,8 +32,8 @@ vector<Point> Andrew(vector<Point> &pp,int n,int &len)// len 表示最后凸包�
     return stk;// len 也是一个输出
 }
 // solve 函数内的使用说明
-    int id;
-    vector<Point> stk=Andrew(pp,n,id);//用法
+    int id;
+    vector<Point> stk=Andrew(pp,n,id);//用法
 ```
 
 ## 概念

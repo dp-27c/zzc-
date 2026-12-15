@@ -1,10 +1,15 @@
 ---
 layout: doc
 title: 欢迎看望ZZC
+pageClass: home-dashboard-page
 aside: false
 lastUpdated: false
 prev: false
 next: false
 ---
 
-<h1 class="home-welcome">欢迎看望ZZC</h1>
+<script setup>
+import HomeDashboard from './.vitepress/components/HomeDashboard.vue'
+</script>
+
+<HomeDashboard />

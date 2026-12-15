@@ -5,8 +5,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ViteDevServer } from 'vite'
 import {
+  atomicWriteUtf8,
+  createSerializedRunner,
+  enforceLocalDevApiGuard
+} from './dev-api-guard'
+import {
   createDefaultOvoCategories,
   formatOvoTimestamp,
+  isOvoDailyFreq,
   isOvoHypeLevel,
   normalizeCategoryNameKey,
   normalizeOvoData,
@@ -82,9 +88,11 @@ async function readOvoFromDisk(): Promise<OvoData> {
   }
 }
 
+const runOvoSerialized = createSerializedRunner()
+
 async function writeOvoToDisk(data: OvoData): Promise<OvoData> {
   const normalized = normalizeOvoData(data)
-  await fs.writeFile(ovoJsonPath, `${JSON.stringify(normalized, null, 2)}\n`, 'utf8')
+  await atomicWriteUtf8(ovoJsonPath, `${JSON.stringify(normalized, null, 2)}\n`)
   return normalized
 }
 
@@ -205,6 +213,11 @@ export function ovoDevPlugin(): Plugin {
 
         if (!pathname.includes('/__ovo-api/')) return next()
 
+        if (!enforceLocalDevApiGuard(req, res)) return
+
+        // Serialize all mutating /__ovo-api/* requests to prevent concurrent read-modify-write races
+        const handleOvoApi = async () => {
+
         if (pathname.endsWith('/__ovo-api/health') && req.method === 'GET') {
           sendJson(res, 200, { ok: true, mode: 'local-fs' })
           return
@@ -277,8 +290,14 @@ export function ovoDevPlugin(): Plugin {
             if (!name) throw new Error('请输入大类名称。')
             if (name.length > 24) throw new Error('大类名称请控制在 24 个字符以内。')
             const nameKey = normalizeCategoryNameKey(name)
-            if (nameKey === '未分类' || nameKey === '综合' || nameKey === '备受期待') {
-              throw new Error('「综合」、「备受期待」和「未分类」为系统保留标签名。')
+            if (
+              nameKey === '未分类' ||
+              nameKey === '综合' ||
+              nameKey === '备受期待' ||
+              nameKey === '日活区' ||
+              nameKey === '日活'
+            ) {
+              throw new Error('「综合」、「日活区」、「备受期待」和「未分类」为系统保留标签名。')
             }
 
             const data = await readOvoFromDisk()
@@ -314,8 +333,14 @@ export function ovoDevPlugin(): Plugin {
             if (!name) throw new Error('大类名称不能为空。')
             if (name.length > 24) throw new Error('大类名称请控制在 24 个字符以内。')
             const nameKey = normalizeCategoryNameKey(name)
-            if (nameKey === '未分类' || nameKey === '综合' || nameKey === '备受期待') {
-              throw new Error('「综合」、「备受期待」和「未分类」为系统保留标签名。')
+            if (
+              nameKey === '未分类' ||
+              nameKey === '综合' ||
+              nameKey === '备受期待' ||
+              nameKey === '日活区' ||
+              nameKey === '日活'
+            ) {
+              throw new Error('「综合」、「日活区」、「备受期待」和「未分类」为系统保留标签名。')
             }
 
             const data = await readOvoFromDisk()
@@ -520,6 +545,9 @@ export function ovoDevPlugin(): Plugin {
               images?: unknown
               note?: unknown
               tags?: unknown
+              dailyActive?: unknown
+              dailyFreq?: unknown
+              dailyStatus?: unknown
               anticipated?: unknown
               expectedRelease?: unknown
               hypeLevel?: unknown
@@ -538,6 +566,15 @@ export function ovoDevPlugin(): Plugin {
                 : undefined
             const tags = normalizeOvoWorkTags(body.tags, data.categories)
             const anticipated = body.anticipated === true
+            const dailyActive = !anticipated && body.dailyActive === true
+            const dailyFreq =
+              dailyActive && isOvoDailyFreq(body.dailyFreq)
+                ? body.dailyFreq
+                : undefined
+            const dailyStatus =
+              dailyActive && typeof body.dailyStatus === 'string' && body.dailyStatus.trim()
+                ? body.dailyStatus.trim().slice(0, 24)
+                : undefined
             const expectedRelease =
               anticipated && typeof body.expectedRelease === 'string' && body.expectedRelease.trim()
                 ? body.expectedRelease.trim().slice(0, 32)
@@ -564,6 +601,9 @@ export function ovoDevPlugin(): Plugin {
               images,
               ...(note ? { note } : {}),
               tags,
+              ...(dailyActive ? { dailyActive: true } : {}),
+              ...(dailyFreq ? { dailyFreq } : {}),
+              ...(dailyStatus ? { dailyStatus } : {}),
               ...(anticipated ? { anticipated: true } : {}),
               ...(expectedRelease ? { expectedRelease } : {}),
               ...(hypeLevel ? { hypeLevel } : {}),
@@ -595,6 +635,9 @@ export function ovoDevPlugin(): Plugin {
               images?: unknown
               note?: unknown
               tags?: unknown
+              dailyActive?: unknown
+              dailyFreq?: unknown
+              dailyStatus?: unknown
               anticipated?: unknown
               expectedRelease?: unknown
               hypeLevel?: unknown
@@ -641,8 +684,39 @@ export function ovoDevPlugin(): Plugin {
                 ? normalizeOvoWorkTags(body.tags, data.categories)
                 : prev.tags
 
-            const nextAnticipated =
-              body.anticipated !== undefined ? body.anticipated === true : prev.anticipated === true
+            let nextAnticipated = prev.anticipated === true
+            let nextDailyActive = !nextAnticipated && prev.dailyActive === true
+
+            if (body.anticipated !== undefined || body.dailyActive !== undefined) {
+              if (body.anticipated === true) {
+                nextAnticipated = true
+                nextDailyActive = false
+              } else if (body.dailyActive === true) {
+                nextDailyActive = true
+                nextAnticipated = false
+              } else {
+                if (body.anticipated === false) nextAnticipated = false
+                if (body.dailyActive === false) nextDailyActive = false
+              }
+            }
+
+            let nextDailyFreq = nextDailyActive ? prev.dailyFreq : undefined
+            if (body.dailyFreq !== undefined) {
+              nextDailyFreq =
+                nextDailyActive && isOvoDailyFreq(body.dailyFreq)
+                  ? body.dailyFreq
+                  : undefined
+            }
+
+            let nextDailyStatus = nextDailyActive ? prev.dailyStatus : undefined
+            if (body.dailyStatus !== undefined) {
+              nextDailyStatus =
+                nextDailyActive &&
+                typeof body.dailyStatus === 'string' &&
+                body.dailyStatus.trim()
+                  ? body.dailyStatus.trim().slice(0, 24)
+                  : undefined
+            }
 
             let nextExpectedRelease = nextAnticipated ? prev.expectedRelease : undefined
             if (body.expectedRelease !== undefined) {
@@ -687,6 +761,9 @@ export function ovoDevPlugin(): Plugin {
               images: nextImages,
               ...(nextNote ? { note: nextNote } : {}),
               tags: nextTags,
+              ...(nextDailyActive ? { dailyActive: true } : {}),
+              ...(nextDailyFreq ? { dailyFreq: nextDailyFreq } : {}),
+              ...(nextDailyStatus ? { dailyStatus: nextDailyStatus } : {}),
               ...(nextAnticipated ? { anticipated: true } : {}),
               ...(nextExpectedRelease ? { expectedRelease: nextExpectedRelease } : {}),
               ...(nextHypeLevel ? { hypeLevel: nextHypeLevel } : {}),
@@ -746,6 +823,13 @@ export function ovoDevPlugin(): Plugin {
         }
 
         next()
+        }
+
+        if (req.method === 'POST') {
+          await runOvoSerialized(handleOvoApi)
+        } else {
+          await handleOvoApi()
+        }
       })
     }
   }

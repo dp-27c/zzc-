@@ -3,7 +3,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import {
-  DEFAULT_PBKDF2_ITERATIONS,
+  WORKER_SAFE_PBKDF2_ITERATIONS,
   packVault,
   unpackVault
 } from '../resume-server/vault-format.mjs'
@@ -20,7 +20,7 @@ function parseArgs(argv) {
     jsonPath: defaultJsonPath,
     pdfPath: defaultPdfPath,
     outPath: defaultOutPath,
-    iterations: DEFAULT_PBKDF2_ITERATIONS
+    iterations: WORKER_SAFE_PBKDF2_ITERATIONS
   }
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -33,7 +33,9 @@ function parseArgs(argv) {
       opts.outPath = path.resolve(argv[++i])
     } else if (arg === '--iterations' && argv[i + 1]) {
       const n = Number(argv[++i])
-      if (Number.isFinite(n) && n >= 100_000) opts.iterations = Math.floor(n)
+      if (Number.isFinite(n) && n >= 10_000 && n <= 1_000_000) {
+        opts.iterations = Math.floor(n)
+      }
     }
   }
   return opts
@@ -93,7 +95,7 @@ async function main() {
 
   let resume
   try {
-    const rawJson = await fs.readFile(opts.jsonPath, 'utf8')
+    const rawJson = (await fs.readFile(opts.jsonPath, 'utf8')).replace(/^\uFEFF/, '')
     resume = JSON.parse(rawJson)
   } catch (err) {
     console.error(`错误：解析 ${opts.jsonPath} 失败：`, err instanceof Error ? err.message : err)
@@ -138,6 +140,11 @@ async function main() {
       ? resume.pdfFileName.trim()
       : 'resume.pdf'
 
+  if (opts.iterations > WORKER_SAFE_PBKDF2_ITERATIONS) {
+    console.warn(
+      `警告：迭代次数 ${opts.iterations} 超过 Cloudflare Workers 上限 (${WORKER_SAFE_PBKDF2_ITERATIONS})，仅适用于自建 Node 后端。`
+    )
+  }
   console.log(`正在使用 PBKDF2-SHA256 (${opts.iterations} 次) + AES-256-GCM 加密打包…`)
   const vaultBytes = await packVault({
     resume,

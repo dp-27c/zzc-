@@ -222,6 +222,19 @@ async function copyField(key: string, label: string, value: string) {
   }, 2000)
 }
 
+function randomIntUnbiased(maxExclusive: number): number {
+  if (maxExclusive <= 1) return 0
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const limit = Math.floor(0x1_0000_0000 / maxExclusive) * maxExclusive
+    const buf = new Uint32Array(1)
+    while (true) {
+      crypto.getRandomValues(buf)
+      if (buf[0] < limit) return buf[0] % maxExclusive
+    }
+  }
+  return Math.floor(Math.random() * maxExclusive)
+}
+
 function generateStrongPassword(length = 16): string {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
   const lower = 'abcdefghijkmnopqrstuvwxyz'
@@ -229,29 +242,14 @@ function generateStrongPassword(length = 16): string {
   const symbols = '!@#$%^&*-_=+'
   const all = upper + lower + digits + symbols
 
-  const pick = (pool: string, byte: number) => pool[byte % pool.length]
-  const bytes = new Uint8Array(length + 8)
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes)
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) {
-      bytes[i] = Math.floor(Math.random() * 256)
-    }
-  }
-
-  const chars = [
-    pick(upper, bytes[0]),
-    pick(lower, bytes[1]),
-    pick(digits, bytes[2]),
-    pick(symbols, bytes[3])
-  ]
+  const pick = (pool: string) => pool[randomIntUnbiased(pool.length)]
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)]
   for (let i = 4; i < length; i += 1) {
-    chars.push(pick(all, bytes[i]))
+    chars.push(pick(all))
   }
 
-  // Fisher-Yates shuffle using remaining random bytes
   for (let i = chars.length - 1; i > 0; i -= 1) {
-    const j = bytes[(i + 4) % bytes.length] % (i + 1)
+    const j = randomIntUnbiased(i + 1)
     ;[chars[i], chars[j]] = [chars[j], chars[i]]
   }
   return chars.join('')
@@ -1253,12 +1251,20 @@ onBeforeUnmount(() => {
 }
 
 .vault-btn-danger {
-  background: var(--vp-c-danger-3, #dc2626);
+  background: #b91c1c;
   color: #ffffff !important;
 }
 
+.dark .vault-btn-danger {
+  background: #dc2626;
+}
+
 .vault-btn-danger:hover:not(:disabled) {
-  filter: brightness(0.92);
+  background: #991b1b;
+}
+
+.dark .vault-btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
 }
 
 .vault-btn:focus-visible,

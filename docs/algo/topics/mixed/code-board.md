@@ -80,7 +80,7 @@ signed main()
 小头：
 
 ```cpp
-// std::string::npos --  s.find(str) ,没找到返回这个，否则为第一个符合条件的子串的第一个字符的位置。
+// std::string::npos --  s.find(str) ,没找到返回这个，否则为第一个符合条件的子串的第一个字符的位置。
 // int upbit(int x)//(1<<62)
 // {
 //     if(x<=0) return 1;

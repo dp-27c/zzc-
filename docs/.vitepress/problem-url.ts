@@ -362,9 +362,5 @@ export function buildProblemMarkdown(input: ProblemMarkdownInput): string {
     bodyParts.push('', infoItems.join(' · '))
   }
 
-  if (input.note && input.note.trim()) {
-    bodyParts.push('', input.note.trim())
-  }
-
   return `---\n${frontmatter}\n---\n\n${bodyParts.join('\n')}\n`
 }

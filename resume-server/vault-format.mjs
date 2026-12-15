@@ -9,11 +9,12 @@
 
 const VAULT_MAGIC = new Uint8Array([0x5a, 0x5a, 0x43, 0x56]) // "ZZCV"
 const ACCOUNT_VAULT_MAGIC = new Uint8Array([0x5a, 0x5a, 0x43, 0x50]) // "ZZCP"
-const VAULT_VERSION = 1
+const VAULT_VERSION_V1 = 1
+const VAULT_VERSION = 2
 const SALT_BYTES = 16
 const IV_BYTES = 12
 const HEADER_BYTES = 4 + 1 + 4 + SALT_BYTES + IV_BYTES // 37 bytes
-export const DEFAULT_PBKDF2_ITERATIONS = 600_000
+export const DEFAULT_PBKDF2_ITERATIONS = 100_000
 /** Cloudflare Workers `workerd` caps Web Crypto PBKDF2 at 100,000 iterations. */
 export const WORKER_SAFE_PBKDF2_ITERATIONS = 100_000
 export const MAX_PDF_TOKEN_TTL_SEC = 3600
@@ -55,9 +56,22 @@ export async function sha256Bytes(input) {
   return new Uint8Array(digest)
 }
 
+export async function sha256Hex(input) {
+  const bytes = await sha256Bytes(input)
+  let hex = ''
+  for (let i = 0; i < bytes.length; i += 1) {
+    hex += bytes[i].toString(16).padStart(2, '0')
+  }
+  return hex
+}
+
 export function timingSafeEqualBytes(a, b) {
   if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array)) return false
   if (a.length !== b.length) return false
+  const subtle = globalThis.crypto?.subtle
+  if (subtle && typeof subtle.timingSafeEqual === 'function') {
+    return subtle.timingSafeEqual(a, b)
+  }
   let diff = 0
   for (let i = 0; i < a.length; i += 1) {
     diff |= a[i] ^ b[i]
@@ -124,16 +138,23 @@ async function encryptBinaryEnvelope({ magic, plaintext, secret, iterations }) {
   const iv = cryptoApi.getRandomValues(new Uint8Array(IV_BYTES))
   const key = await deriveAesKey(secret, salt, iterations, ['encrypt'])
 
+  const header = new Uint8Array(HEADER_BYTES)
+  header.set(magic, 0)
+  header[4] = VAULT_VERSION
+  new DataView(header.buffer).setUint32(5, iterations, false)
+  header.set(salt, 9)
+  header.set(iv, 9 + SALT_BYTES)
+
   const encrypted = new Uint8Array(
-    await cryptoApi.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext)
+    await cryptoApi.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: header },
+      key,
+      plaintext
+    )
   )
 
   const out = new Uint8Array(HEADER_BYTES + encrypted.length)
-  out.set(magic, 0)
-  out[4] = VAULT_VERSION
-  new DataView(out.buffer).setUint32(5, iterations, false)
-  out.set(salt, 9)
-  out.set(iv, 9 + SALT_BYTES)
+  out.set(header, 0)
   out.set(encrypted, HEADER_BYTES)
   return out
 }
@@ -151,7 +172,7 @@ async function decryptBinaryEnvelope({ vaultBytes, expectedMagic, secret, label 
   }
 
   const version = bytes[4]
-  if (version !== VAULT_VERSION) {
+  if (version !== VAULT_VERSION_V1 && version !== VAULT_VERSION) {
     throw new Error(`Unsupported ${label} version: ${version}`)
   }
 
@@ -161,14 +182,19 @@ async function decryptBinaryEnvelope({ vaultBytes, expectedMagic, secret, label 
     throw new Error(`Invalid PBKDF2 iteration count: ${iterations}`)
   }
 
+  const header = bytes.subarray(0, HEADER_BYTES)
   const salt = bytes.subarray(9, 9 + SALT_BYTES)
   const iv = bytes.subarray(9 + SALT_BYTES, HEADER_BYTES)
   const ciphertext = bytes.subarray(HEADER_BYTES)
 
   const key = await deriveAesKey(secret, salt, iterations, ['decrypt'])
   try {
+    const aesParams =
+      version >= VAULT_VERSION
+        ? { name: 'AES-GCM', iv, additionalData: header }
+        : { name: 'AES-GCM', iv }
     const plaintextBuffer = await getCrypto().subtle.decrypt(
-      { name: 'AES-GCM', iv },
+      aesParams,
       key,
       ciphertext
     )
@@ -398,7 +424,7 @@ const ALLOWED_VAULT_CATEGORIES = new Set([
 
 function formatUtcTimestamp(date = new Date()) {
   const pad = n => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())} UTC`
 }
 
 function cleanStr(value, maxLen) {
@@ -430,7 +456,7 @@ function cleanSafeHttpUrl(value) {
 export function sanitizeAccountVaultData(raw) {
   const now = formatUtcTimestamp()
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { version: 1, updatedAt: now, items: [] }
+    return { version: 1, revision: 0, updatedAt: now, items: [] }
   }
 
   const rawItems = Array.isArray(raw.items) ? raw.items : []
@@ -490,8 +516,14 @@ export function sanitizeAccountVaultData(raw) {
     if (items.length >= 500) break
   }
 
+  const revision =
+    typeof raw.revision === 'number' && Number.isInteger(raw.revision) && raw.revision >= 0
+      ? raw.revision
+      : 0
+
   return {
     version: 1,
+    revision,
     updatedAt: cleanStr(raw.updatedAt, 40) || now,
     items
   }

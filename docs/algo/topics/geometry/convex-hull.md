@@ -41,6 +41,6 @@ vector<Point> Andrew(vector<Point> &pp,int n,int &len) // 返回一个点数组 
     return stk;// len 也是一个输出
 }
 // solve 函数内的使用说明
-    int id;
-    vector<Point> stk=Andrew(pp,n,id);//用法 id 为凸包len长
+    int id;
+    vector<Point> stk=Andrew(pp,n,id);//用法 id 为凸包len长
 ```

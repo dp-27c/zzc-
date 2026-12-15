@@ -1,0 +1,3 @@
+User-agent: *
+Disallow: /zzc-/private/
+Disallow: /zzc-/resume/

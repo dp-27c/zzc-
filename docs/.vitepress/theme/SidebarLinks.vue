@@ -20,6 +20,17 @@ const sectionIconMap: Record<string, SidebarSectionIconName> = {
 
 const { hasOwnerAccess, hasResumeAccess } = usePrivateSpace()
 
+function handleLinkClick(link: string) {
+  if (typeof document === 'undefined') return
+  if (link.includes('#') || link === props.currentPath) {
+    const openSidebar = document.querySelector('.VPSidebar.open')
+    const backdrop = document.querySelector<HTMLElement>('.VPBackdrop')
+    if (openSidebar && backdrop) {
+      backdrop.click()
+    }
+  }
+}
+
 function isOnPath({ link, items }: DefaultTheme.SidebarItem): boolean {
   if (link?.includes('#')) {
     return link === props.currentPath + props.currentHash || !!items?.some(isOnPath)
@@ -84,6 +95,7 @@ const links = computed(() =>
           'sidebar-with-icon': Boolean(item.sectionIcon) || item.isPrivateRoot,
           'sidebar-private': item.isPrivateRoot
         }"
+        @click="handleLinkClick(item.link)"
       >
         <SidebarSectionIcon
           v-if="item.sectionIcon"

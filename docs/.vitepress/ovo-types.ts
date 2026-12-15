@@ -26,6 +26,24 @@ export function isOvoHypeLevel(value: unknown): value is OvoHypeLevel {
   return value === 'must' || value === 'high' || value === 'watch'
 }
 
+export type OvoDailyFreq = 'daily' | 'weekly' | 'often'
+
+export const ovoDailyFreqLabels: Record<OvoDailyFreq, string> = {
+  daily: '每日打卡',
+  weekly: '每周常玩/追更',
+  often: '常驻关注'
+}
+
+export const ovoDailyFreqShortLabels: Record<OvoDailyFreq, string> = {
+  daily: '每日',
+  weekly: '每周',
+  often: '常驻'
+}
+
+export function isOvoDailyFreq(value: unknown): value is OvoDailyFreq {
+  return value === 'daily' || value === 'weekly' || value === 'often'
+}
+
 export interface OvoWork {
   id: string
   title: string
@@ -33,6 +51,9 @@ export interface OvoWork {
   images: string[]
   note?: string
   tags: OvoWorkTag[]
+  dailyActive?: boolean
+  dailyFreq?: OvoDailyFreq
+  dailyStatus?: string
   anticipated?: boolean
   expectedRelease?: string
   hypeLevel?: OvoHypeLevel
@@ -240,6 +261,15 @@ export function normalizeOvoWork(raw: unknown, categories: OvoCategory[]): OvoWo
       : undefined
   const tags = normalizeOvoWorkTags(obj.tags, categories)
   const anticipated = obj.anticipated === true
+  const dailyActive = !anticipated && obj.dailyActive === true
+  const dailyFreq =
+    dailyActive && isOvoDailyFreq(obj.dailyFreq)
+      ? obj.dailyFreq
+      : undefined
+  const dailyStatus =
+    dailyActive && typeof obj.dailyStatus === 'string' && obj.dailyStatus.trim()
+      ? obj.dailyStatus.trim().slice(0, 24)
+      : undefined
   const expectedRelease =
     anticipated && typeof obj.expectedRelease === 'string' && obj.expectedRelease.trim()
       ? obj.expectedRelease.trim().slice(0, 32)
@@ -273,6 +303,9 @@ export function normalizeOvoWork(raw: unknown, categories: OvoCategory[]): OvoWo
     images,
     ...(note ? { note } : {}),
     tags,
+    ...(dailyActive ? { dailyActive: true } : {}),
+    ...(dailyFreq ? { dailyFreq } : {}),
+    ...(dailyStatus ? { dailyStatus } : {}),
     ...(anticipated ? { anticipated: true } : {}),
     ...(expectedRelease ? { expectedRelease } : {}),
     ...(hypeLevel ? { hypeLevel } : {}),

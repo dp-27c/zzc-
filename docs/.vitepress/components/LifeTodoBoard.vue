@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { withBase } from 'vitepress'
+import {
+  clearVersionedSnapshot,
+  computeDataSignature,
+  readVersionedSnapshot,
+  writeVersionedSnapshot
+} from '../browser-snapshot'
 import { builtTodosRef } from '../todos-store'
 import {
   formatTodoTimestamp,
@@ -19,6 +25,7 @@ const priorityRank: Record<TodoPriority, number> = { high: 0, medium: 1, low: 2 
 
 const localFsMode = ref(import.meta.env.DEV)
 const runtimeTodos = ref<TodoItem[] | null>(null)
+const hasBrowserOverride = ref(false)
 const loadingList = ref(false)
 const boardError = ref('')
 
@@ -78,34 +85,41 @@ function isOverdue(todo: TodoItem): boolean {
 }
 
 function loadBrowserTodos(): TodoItem[] | null {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    return normalizeTodoList(JSON.parse(raw))
-  } catch {
-    return null
-  }
+  const baseHash = computeDataSignature(builtTodosRef.value)
+  const result = readVersionedSnapshot(STORAGE_KEY, baseHash, normalizeTodoList)
+  hasBrowserOverride.value = result.hasOverride
+  return result.data
 }
 
 function persistBrowserTodos(list: TodoItem[]) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
-  } catch {
-    // Ignore storage quota errors
+  const baseHash = computeDataSignature(builtTodosRef.value)
+  if (writeVersionedSnapshot(STORAGE_KEY, baseHash, list)) {
+    hasBrowserOverride.value = true
   }
+}
+
+function resetBrowserTodosToDefault() {
+  clearVersionedSnapshot(STORAGE_KEY)
+  runtimeTodos.value = null
+  hasBrowserOverride.value = false
+  boardError.value = ''
 }
 
 onMounted(async () => {
   loadingList.value = true
-  try {
-    const res = await fetch(apiUrl('health'), { cache: 'no-store' })
-    if (res.ok) {
-      const data = (await res.json()) as { ok?: boolean; mode?: string }
-      localFsMode.value = data.ok === true && data.mode === 'local-fs'
-    } else {
+  if (import.meta.env.DEV) {
+    try {
+      const res = await fetch(apiUrl('health'), { cache: 'no-store' })
+      if (res.ok) {
+        const data = (await res.json()) as { ok?: boolean; mode?: string }
+        localFsMode.value = data.ok === true && data.mode === 'local-fs'
+      } else {
+        localFsMode.value = false
+      }
+    } catch {
       localFsMode.value = false
     }
-  } catch {
+  } else {
     localFsMode.value = false
   }
 
@@ -485,6 +499,15 @@ function exportTodosJson() {
           <span class="stats-text">
             进行中 <strong>{{ stats.active }}</strong> · 已完成 <strong>{{ stats.completed }}</strong> · 共 {{ stats.total }} 项
           </span>
+          <button
+            v-if="!localFsMode && hasBrowserOverride"
+            type="button"
+            class="ghost-btn"
+            title="清除浏览器本地草稿并恢复为站点最新发布的数据"
+            @click="resetBrowserTodosToDefault"
+          >
+            恢复站点最新
+          </button>
           <button
             v-if="!localFsMode && stats.total > 0"
             type="button"
@@ -1275,12 +1298,13 @@ function exportTodosJson() {
 }
 
 .check-btn {
+  position: relative;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   margin-top: 1px;
   border: 2px solid var(--vp-c-divider);
   border-radius: 50%;
@@ -1290,6 +1314,12 @@ function exportTodosJson() {
   font-weight: 700;
   cursor: pointer;
   transition: border-color 0.15s, background-color 0.15s;
+}
+
+.check-btn::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
 }
 
 .check-btn:hover {

@@ -69,6 +69,7 @@ export interface VaultAccountItem {
 
 export interface VaultData {
   version: 1
+  revision?: number
   updatedAt: string
   items: VaultAccountItem[]
 }
@@ -83,12 +84,13 @@ export function getVaultCategoryMeta(id: VaultCategoryId): VaultCategoryMeta {
 
 export function formatVaultTimestamp(date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())} UTC`
 }
 
 export function createEmptyVaultData(): VaultData {
   return {
     version: 1,
+    revision: 0,
     updatedAt: '',
     items: []
   }
@@ -192,8 +194,16 @@ export function normalizeVaultData(raw: unknown): VaultData {
     items.push(normalized)
   }
 
+  const revision =
+    typeof record.revision === 'number' &&
+    Number.isInteger(record.revision) &&
+    record.revision >= 0
+      ? record.revision
+      : 0
+
   return {
     version: 1,
+    revision,
     updatedAt: cleanOptionalText(record.updatedAt, 40) || '',
     items
   }

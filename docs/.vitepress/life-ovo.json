@@ -97,6 +97,10 @@
           "name": "派对社交"
         },
         {
+          "id": "game-mobile",
+          "name": "移动端"
+        },
+        {
           "id": "game-time-100plus",
           "name": "100h+"
         },
@@ -113,12 +117,710 @@
   ],
   "works": [
     {
+      "id": "ovo-mxn4b001-zzz0",
+      "title": "绝区零",
+      "poster": "/ovo-posters/poster-mxn4sx3l-1b960d8f.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4sx3l-1b960d8f.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "game",
+          "subcategoryIds": [
+            "game-action",
+            "game-story",
+            "game-mobile"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 21:19"
+    },
+    {
+      "id": "ovo-mxn4b002-gnsh",
+      "title": "原神",
+      "poster": "/ovo-posters/poster-mxn4sx0q-9af012f3.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4sx0q-9af012f3.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "game",
+          "subcategoryIds": [
+            "game-action",
+            "game-story",
+            "game-multi",
+            "game-mobile"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b003-nrtm",
+      "title": "火影忍者手游",
+      "poster": "/ovo-posters/poster-mxn4sx78-312f06c4.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4sx78-312f06c4.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "game",
+          "subcategoryIds": [
+            "game-action",
+            "game-multi",
+            "game-fighting",
+            "game-mobile"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b004-roco",
+      "title": "洛克王国",
+      "poster": "/ovo-posters/poster-mxn4sx2b-792a62c6.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4sx2b-792a62c6.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "game",
+          "subcategoryIds": [
+            "game-strategy",
+            "game-story"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b005-lol0",
+      "title": "LOL",
+      "poster": "/ovo-posters/poster-mxn4sxlf-1bf89b7d.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4sxlf-1bf89b7d.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "game",
+          "subcategoryIds": [
+            "game-multi",
+            "game-strategy"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b006-dlta",
+      "title": "三角洲行动",
+      "poster": "/ovo-posters/poster-mxn4t0wl-275a5a46.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t0wl-275a5a46.webp",
+        "/ovo-posters/poster-mxn4t0wm-1f7541db.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "game",
+          "subcategoryIds": [
+            "game-action",
+            "game-multi",
+            "game-fps",
+            "game-mobile"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b007-jjk1",
+      "title": "咒术回战 第一季",
+      "poster": "/ovo-posters/poster-mxn4t2em-a9c5eacf.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t2em-a9c5eacf.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b008-jjk2",
+      "title": "咒术回战 怀玉·玉折篇",
+      "poster": "/ovo-posters/poster-mxn4t2p1-09a39b83.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t2p1-09a39b83.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b007-jjk1",
+      "prequelTitle": "咒术回战 第一季",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b009-jjk3",
+      "title": "咒术回战 死灭回游篇",
+      "poster": "/ovo-posters/poster-mxn4t38r-06480e36.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t38r-06480e36.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b008-jjk2",
+      "prequelTitle": "咒术回战 怀玉·玉折篇",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b010-edg1",
+      "title": "赛博朋克：边缘行者 第一季",
+      "poster": "/ovo-posters/poster-mxn4t2e9-97c7a74f.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t2e9-97c7a74f.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b011-edg2",
+      "title": "赛博朋克：边缘行者 第二季",
+      "poster": "/ovo-posters/poster-mxn4t49g-402b5882.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t49g-402b5882.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b010-edg1",
+      "prequelTitle": "赛博朋克：边缘行者 第一季",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b012-yr01",
+      "title": "一人之下 第一季",
+      "poster": "/ovo-posters/poster-mxn4t2h2-0d3dbe68.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t2h2-0d3dbe68.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-cn"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b013-yr02",
+      "title": "一人之下 第二季",
+      "poster": "/ovo-posters/poster-mxn4t4vn-7d5b932b.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t4vn-7d5b932b.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-cn"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b012-yr01",
+      "prequelTitle": "一人之下 第一季",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b014-yr03",
+      "title": "一人之下 第三季（入世篇）",
+      "poster": "/ovo-posters/poster-mxn4t4rh-035fcfea.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t4rh-035fcfea.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-cn"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b013-yr02",
+      "prequelTitle": "一人之下 第二季",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b015-yr04",
+      "title": "一人之下 第四季（陈朵篇）",
+      "poster": "/ovo-posters/poster-mxn4t4tk-e05a367f.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t4tk-e05a367f.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-cn"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b014-yr03",
+      "prequelTitle": "一人之下 第三季（入世篇）",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b016-yr05",
+      "title": "一人之下 第五季（决战·碧游村篇）",
+      "poster": "/ovo-posters/poster-mxn4t4xf-c549371f.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t4xf-c549371f.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-cn"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b015-yr04",
+      "prequelTitle": "一人之下 第四季（陈朵篇）",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b017-yr06",
+      "title": "一人之下 第六季（二十四节谷篇）",
+      "poster": "/ovo-posters/poster-mxn4t6c2-ab351b95.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t6c2-ab351b95.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-cn"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b016-yr05",
+      "prequelTitle": "一人之下 第五季（决战·碧游村篇）",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b018-ws01",
+      "title": "雾山五行 第一季（灼源神火篇）",
+      "poster": "/ovo-posters/poster-mxn4t71t-83f4e3c5.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t71t-83f4e3c5.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-cn"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b019-ws02",
+      "title": "雾山五行 第二季（犀川幻紫林篇）",
+      "poster": "/ovo-posters/poster-mxn4t80z-0283908c.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t80z-0283908c.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-cn"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b018-ws01",
+      "prequelTitle": "雾山五行 第一季（灼源神火篇）",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b020-zhj1",
+      "title": "镇魂街 第一季",
+      "poster": "/ovo-posters/poster-mxn4t7b9-dd42caf4.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t7b9-dd42caf4.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-cn"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b021-zhj2",
+      "title": "镇魂街 第二季（北落师门篇）",
+      "poster": "/ovo-posters/poster-mxn4t7c8-6f456430.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t7c8-6f456430.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-cn"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b020-zhj1",
+      "prequelTitle": "镇魂街 第一季",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b022-sl01",
+      "title": "我独自升级 第一季",
+      "poster": "/ovo-posters/poster-mxn4t7ne-83e2b673.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t7ne-83e2b673.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b023-sl02",
+      "title": "我独自升级 第二季（起于暗影）",
+      "poster": "/ovo-posters/poster-mxn4t7by-39c83575.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t7by-39c83575.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b022-sl01",
+      "prequelTitle": "我独自升级 第一季",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b024-chlt",
+      "title": "Charlotte",
+      "poster": "/ovo-posters/poster-mxn4t7b8-5ca8807f.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t7b8-5ca8807f.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b025-tg01",
+      "title": "东京食种",
+      "poster": "/ovo-posters/poster-mxn4t8bo-efc009ff.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t8bo-efc009ff.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b026-kny1",
+      "title": "鬼灭之刃 第一季（灶门炭治郎立志篇）",
+      "poster": "/ovo-posters/poster-mxn4t8m9-71a4831e.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t8m9-71a4831e.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b027-knm1",
+      "title": "鬼灭之刃 剧场版 无限列车篇",
+      "poster": "/ovo-posters/poster-mxn4t9t0-cc96a73c.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t9t0-cc96a73c.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b026-kny1",
+      "prequelTitle": "鬼灭之刃 第一季（灶门炭治郎立志篇）",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b028-kny2",
+      "title": "鬼灭之刃 第二季（游郭篇）",
+      "poster": "/ovo-posters/poster-mxn4t8er-12a61506.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t8er-12a61506.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b027-knm1",
+      "prequelTitle": "鬼灭之刃 剧场版 无限列车篇",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b029-kny3",
+      "title": "鬼灭之刃 第三季（刀匠村篇）",
+      "poster": "/ovo-posters/poster-mxn4t8fn-ed8393b6.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t8fn-ed8393b6.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b028-kny2",
+      "prequelTitle": "鬼灭之刃 第二季（游郭篇）",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b030-kny4",
+      "title": "鬼灭之刃 第四季（柱训练篇）",
+      "poster": "/ovo-posters/poster-mxn4t8vy-696fe246.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4t8vy-696fe246.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b029-kny3",
+      "prequelTitle": "鬼灭之刃 第三季（刀匠村篇）",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b031-knm2",
+      "title": "鬼灭之刃 剧场版 无限城篇 第一章：猗窝座再袭",
+      "poster": "/ovo-posters/poster-mxn4tajs-cb68031e.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4tajs-cb68031e.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b030-kny4",
+      "prequelTitle": "鬼灭之刃 第四季（柱训练篇）",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b032-sao1",
+      "title": "刀剑神域 第一季",
+      "poster": "/ovo-posters/poster-mxn4ta8v-c2917930.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4ta8v-c2917930.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b033-arc1",
+      "title": "英雄联盟：双城之战 第一季",
+      "poster": "/ovo-posters/poster-mxn4tak2-b3642608.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4tak2-b3642608.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b034-arc2",
+      "title": "英雄联盟：双城之战 第二季",
+      "poster": "/ovo-posters/poster-mxn4ta8i-f23ac745.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4ta8i-f23ac745.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-overseas"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b033-arc1",
+      "prequelTitle": "英雄联盟：双城之战 第一季",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b035-lnk1",
+      "title": "时光代理人 第一季",
+      "poster": "/ovo-posters/poster-mxn4taju-2a780e92.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4taju-2a780e92.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-cn"
+          ]
+        }
+      ],
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
+      "id": "ovo-mxn4b036-lnk2",
+      "title": "时光代理人 第二季",
+      "poster": "/ovo-posters/poster-mxn4taaz-064a944e.webp",
+      "images": [
+        "/ovo-posters/poster-mxn4taaz-064a944e.webp"
+      ],
+      "tags": [
+        {
+          "categoryId": "anime",
+          "subcategoryIds": [
+            "anime-cn"
+          ]
+        }
+      ],
+      "prequelWorkId": "ovo-mxn4b035-lnk1",
+      "prequelTitle": "时光代理人 第一季",
+      "createdAt": "2026-12-14 18:35",
+      "updatedAt": "2026-12-14 18:35"
+    },
+    {
       "id": "ovo-mxmpf001-dst1",
       "title": "饥荒：联机版",
-      "poster": "/ovo-posters/poster-mxmpd8br-58b87c24.jpg",
+      "poster": "/ovo-posters/poster-mxmpd8br-58b87c24.webp",
       "images": [
-        "/ovo-posters/poster-mxmpd8br-58b87c24.jpg",
-        "/ovo-posters/poster-mxmpd8bs-9b00dd4f.jpg"
+        "/ovo-posters/poster-mxmpd8br-58b87c24.webp",
+        "/ovo-posters/poster-mxmpd8bs-9b00dd4f.webp"
       ],
       "note": "Steam 游玩时长：330.4 小时",
       "tags": [
@@ -137,10 +839,10 @@
     {
       "id": "ovo-mxmpf002-sf06",
       "title": "街头霸王6",
-      "poster": "/ovo-posters/poster-mxmpd90q-c3e09417.jpg",
+      "poster": "/ovo-posters/poster-mxmpd90q-c3e09417.webp",
       "images": [
-        "/ovo-posters/poster-mxmpd90q-c3e09417.jpg",
-        "/ovo-posters/poster-mxmpd90r-8599a4ea.jpg"
+        "/ovo-posters/poster-mxmpd90q-c3e09417.webp",
+        "/ovo-posters/poster-mxmpd90r-8599a4ea.webp"
       ],
       "note": "Steam 游玩时长：235.9 小时",
       "tags": [
@@ -160,10 +862,10 @@
     {
       "id": "ovo-mxmpf003-cs02",
       "title": "反恐精英2",
-      "poster": "/ovo-posters/poster-mxmpd81w-460929d3.jpg",
+      "poster": "/ovo-posters/poster-mxmpd81w-460929d3.webp",
       "images": [
-        "/ovo-posters/poster-mxmpd81w-460929d3.jpg",
-        "/ovo-posters/poster-mxmpd81x-b6e6f868.jpg"
+        "/ovo-posters/poster-mxmpd81w-460929d3.webp",
+        "/ovo-posters/poster-mxmpd81x-b6e6f868.webp"
       ],
       "note": "Steam 游玩时长：204.8 小时",
       "tags": [
@@ -182,10 +884,10 @@
     {
       "id": "ovo-mxmpf004-civ6",
       "title": "文明6",
-      "poster": "/ovo-posters/poster-mxmpd8fc-45c118ab.jpg",
+      "poster": "/ovo-posters/poster-mxmpd8fc-45c118ab.webp",
       "images": [
-        "/ovo-posters/poster-mxmpd8fc-45c118ab.jpg",
-        "/ovo-posters/poster-mxmpd8fd-f3d184b8.jpg"
+        "/ovo-posters/poster-mxmpd8fc-45c118ab.webp",
+        "/ovo-posters/poster-mxmpd8fd-f3d184b8.webp"
       ],
       "note": "Steam 游玩时长：124.8 小时",
       "tags": [
@@ -204,10 +906,10 @@
     {
       "id": "ovo-mxmpf005-eldr",
       "title": "艾尔登法环",
-      "poster": "/ovo-posters/poster-mxmpdc0z-f34a0202.jpg",
+      "poster": "/ovo-posters/poster-mxmpdc0z-f34a0202.webp",
       "images": [
-        "/ovo-posters/poster-mxmpdc0z-f34a0202.jpg",
-        "/ovo-posters/poster-mxmpdc10-ccffbef7.jpg"
+        "/ovo-posters/poster-mxmpdc0z-f34a0202.webp",
+        "/ovo-posters/poster-mxmpdc10-ccffbef7.webp"
       ],
       "note": "Steam 游玩时长：103.4 小时",
       "tags": [
@@ -226,10 +928,10 @@
     {
       "id": "ovo-mxmpf006-bmwk",
       "title": "黑神话：悟空",
-      "poster": "/ovo-posters/poster-mxmpdaow-1948f3a4.jpg",
+      "poster": "/ovo-posters/poster-mxmpdaow-1948f3a4.webp",
       "images": [
-        "/ovo-posters/poster-mxmpdaow-1948f3a4.jpg",
-        "/ovo-posters/poster-mxmpdaox-d12247d7.jpg"
+        "/ovo-posters/poster-mxmpdaow-1948f3a4.webp",
+        "/ovo-posters/poster-mxmpdaox-d12247d7.webp"
       ],
       "note": "Steam 游玩时长：102.1 小时",
       "tags": [
@@ -248,10 +950,10 @@
     {
       "id": "ovo-mxmpf007-terr",
       "title": "泰拉瑞亚",
-      "poster": "/ovo-posters/poster-mxmpdawu-bb37f2a3.jpg",
+      "poster": "/ovo-posters/poster-mxmpdawu-bb37f2a3.webp",
       "images": [
-        "/ovo-posters/poster-mxmpdawu-bb37f2a3.jpg",
-        "/ovo-posters/poster-mxmpdawv-ce3c8db6.jpg"
+        "/ovo-posters/poster-mxmpdawu-bb37f2a3.webp",
+        "/ovo-posters/poster-mxmpdawv-ce3c8db6.webp"
       ],
       "note": "Steam 游玩时长：99.4 小时",
       "tags": [
@@ -271,10 +973,10 @@
     {
       "id": "ovo-mxmpf008-sts1",
       "title": "杀戮尖塔",
-      "poster": "/ovo-posters/poster-mxmpdbgb-efac9440.jpg",
+      "poster": "/ovo-posters/poster-mxmpdbgb-efac9440.webp",
       "images": [
-        "/ovo-posters/poster-mxmpdbgb-efac9440.jpg",
-        "/ovo-posters/poster-mxmpdbgc-6536a98c.jpg"
+        "/ovo-posters/poster-mxmpdbgb-efac9440.webp",
+        "/ovo-posters/poster-mxmpdbgc-6536a98c.webp"
       ],
       "note": "Steam 游玩时长：96 小时",
       "tags": [
@@ -294,10 +996,10 @@
     {
       "id": "ovo-mxmpf009-sts2",
       "title": "杀戮尖塔2",
-      "poster": "/ovo-posters/poster-mxmpdedh-3bc98c70.jpg",
+      "poster": "/ovo-posters/poster-mxmpdedh-3bc98c70.webp",
       "images": [
-        "/ovo-posters/poster-mxmpdedh-3bc98c70.jpg",
-        "/ovo-posters/poster-mxmpdedi-9bee83ad.jpg"
+        "/ovo-posters/poster-mxmpdedh-3bc98c70.webp",
+        "/ovo-posters/poster-mxmpdedi-9bee83ad.webp"
       ],
       "note": "Steam 游玩时长：70.2 小时",
       "tags": [
@@ -319,10 +1021,10 @@
     {
       "id": "ovo-mxmpf010-cp77",
       "title": "赛博朋克2077",
-      "poster": "/ovo-posters/poster-mxmpdd5i-b3db4838.jpg",
+      "poster": "/ovo-posters/poster-mxmpdd5i-b3db4838.webp",
       "images": [
-        "/ovo-posters/poster-mxmpdd5i-b3db4838.jpg",
-        "/ovo-posters/poster-mxmpdd5j-bb390e48.jpg"
+        "/ovo-posters/poster-mxmpdd5i-b3db4838.webp",
+        "/ovo-posters/poster-mxmpdd5j-bb390e48.webp"
       ],
       "note": "Steam 游玩时长：58 小时",
       "tags": [
@@ -342,10 +1044,10 @@
     {
       "id": "ovo-mxmpf011-seki",
       "title": "只狼：影逝二度",
-      "poster": "/ovo-posters/poster-mxmpdd6c-9a002327.jpg",
+      "poster": "/ovo-posters/poster-mxmpdd6c-9a002327.webp",
       "images": [
-        "/ovo-posters/poster-mxmpdd6c-9a002327.jpg",
-        "/ovo-posters/poster-mxmpdd6d-325d7d85.jpg"
+        "/ovo-posters/poster-mxmpdd6c-9a002327.webp",
+        "/ovo-posters/poster-mxmpdd6d-325d7d85.webp"
       ],
       "note": "Steam 游玩时长：54.6 小时",
       "tags": [
@@ -364,10 +1066,10 @@
     {
       "id": "ovo-mxmpf012-isac",
       "title": "以撒的结合：重生",
-      "poster": "/ovo-posters/poster-mxmpde4j-c9af2459.jpg",
+      "poster": "/ovo-posters/poster-mxmpde4j-c9af2459.webp",
       "images": [
-        "/ovo-posters/poster-mxmpde4j-c9af2459.jpg",
-        "/ovo-posters/poster-mxmpde4k-50eec8ec.jpg"
+        "/ovo-posters/poster-mxmpde4j-c9af2459.webp",
+        "/ovo-posters/poster-mxmpde4k-50eec8ec.webp"
       ],
       "note": "Steam 游玩时长：45.2 小时",
       "tags": [
@@ -386,10 +1088,10 @@
     {
       "id": "ovo-mxmpf013-sabb",
       "title": "魔女的夜宴",
-      "poster": "/ovo-posters/poster-mxmpdg3k-d2235636.jpg",
+      "poster": "/ovo-posters/poster-mxmpdg3k-d2235636.webp",
       "images": [
-        "/ovo-posters/poster-mxmpdg3k-d2235636.jpg",
-        "/ovo-posters/poster-mxmpdg3l-cf889f5d.jpg"
+        "/ovo-posters/poster-mxmpdg3k-d2235636.webp",
+        "/ovo-posters/poster-mxmpdg3l-cf889f5d.webp"
       ],
       "note": "Steam 游玩时长：39.4 小时",
       "tags": [
@@ -408,10 +1110,10 @@
     {
       "id": "ovo-mxmpf014-ggdk",
       "title": "鹅鸭杀",
-      "poster": "/ovo-posters/poster-mxmpdfiy-e85ebd5b.jpg",
+      "poster": "/ovo-posters/poster-mxmpdfiy-e85ebd5b.webp",
       "images": [
-        "/ovo-posters/poster-mxmpdfiy-e85ebd5b.jpg",
-        "/ovo-posters/poster-mxmpdfiz-9bf7a4d4.jpg"
+        "/ovo-posters/poster-mxmpdfiy-e85ebd5b.webp",
+        "/ovo-posters/poster-mxmpdfiz-9bf7a4d4.webp"
       ],
       "note": "Steam 游玩时长：38.9 小时",
       "tags": [
@@ -430,10 +1132,10 @@
     {
       "id": "ovo-mxmpf015-pbz0",
       "title": "影之刃零",
-      "poster": "/ovo-posters/poster-mxmpdj89-9637e8b1.jpg",
+      "poster": "/ovo-posters/poster-mxmpdj89-9637e8b1.webp",
       "images": [
-        "/ovo-posters/poster-mxmpdj89-9637e8b1.jpg",
-        "/ovo-posters/poster-mxmpdj8a-172b8be0.jpg"
+        "/ovo-posters/poster-mxmpdj89-9637e8b1.webp",
+        "/ovo-posters/poster-mxmpdj8a-172b8be0.webp"
       ],
       "note": "Steam 游玩时长：35.6 小时",
       "tags": [
@@ -452,10 +1154,10 @@
     {
       "id": "ovo-mxmpf016-cwrn",
       "title": "前方高能",
-      "poster": "/ovo-posters/poster-mxmpdf9x-c90dbfd0.jpg",
+      "poster": "/ovo-posters/poster-mxmpdf9x-c90dbfd0.webp",
       "images": [
-        "/ovo-posters/poster-mxmpdf9x-c90dbfd0.jpg",
-        "/ovo-posters/poster-mxmpdf9y-0f73011b.jpg"
+        "/ovo-posters/poster-mxmpdf9x-c90dbfd0.webp",
+        "/ovo-posters/poster-mxmpdf9y-0f73011b.webp"
       ],
       "note": "Steam 游玩时长：17.7 小时",
       "tags": [
@@ -474,10 +1176,10 @@
     {
       "id": "ovo-mxmpf017-bgwk",
       "title": "Big Walk",
-      "poster": "/ovo-posters/poster-mxmpdo1l-6eaa56a1.jpg",
+      "poster": "/ovo-posters/poster-mxmpdo1l-6eaa56a1.webp",
       "images": [
-        "/ovo-posters/poster-mxmpdo1l-6eaa56a1.jpg",
-        "/ovo-posters/poster-mxmpdo1m-26e3edee.jpg"
+        "/ovo-posters/poster-mxmpdo1l-6eaa56a1.webp",
+        "/ovo-posters/poster-mxmpdo1m-26e3edee.webp"
       ],
       "note": "Steam 游玩时长：16.7 小时",
       "tags": [
@@ -496,12 +1198,13 @@
     {
       "id": "ovo-mxmp4gta-5a7f",
       "title": "GTA5",
-      "poster": "/ovo-posters/poster-mxmp3v36-8c6f9623.jpg",
+      "poster": "/ovo-posters/poster-mxmp3v36-8c6f9623.webp",
       "images": [
-        "/ovo-posters/poster-mxmp3v36-8c6f9623.jpg",
-        "/ovo-posters/poster-mxmp3xgz-0a7fbc6c.jpg",
-        "/ovo-posters/poster-mxmp6ocq-e10cc241.png"
+        "/ovo-posters/poster-mxmp3v36-8c6f9623.webp",
+        "/ovo-posters/poster-mxmp3xgz-0a7fbc6c.webp",
+        "/ovo-posters/poster-mxmp6ocq-e10cc241.webp"
       ],
+      "note": "Steam 游玩时长：99.8 小时（增强版 83.6h + 传承版 16.2h）",
       "tags": [
         {
           "categoryId": "game",
@@ -514,8 +1217,7 @@
         }
       ],
       "createdAt": "2026-12-14 11:11",
-      "updatedAt": "2026-12-14 11:20",
-      "note": "Steam 游玩时长：99.8 小时（增强版 83.6h + 传承版 16.2h）"
+      "updatedAt": "2026-12-14 11:20"
     },
     {
       "id": "ovo-mxlvngs6-0c5b",
@@ -623,9 +1325,9 @@
     {
       "id": "ovo-mxlvgpf0-3efb",
       "title": "JOJO的奇妙冒险第二季",
-      "poster": "/ovo-posters/poster-mxlvq19y-5da0c92e.jpg",
+      "poster": "/ovo-posters/poster-mxlvq19y-5da0c92e.webp",
       "images": [
-        "/ovo-posters/poster-mxlvq19y-5da0c92e.jpg"
+        "/ovo-posters/poster-mxlvq19y-5da0c92e.webp"
       ],
       "note": "老头子你最有意思了！",
       "tags": [
@@ -752,7 +1454,7 @@
       "poster": "/ovo-posters/poster-mxkig5kv-e73528aa.webp",
       "images": [
         "/ovo-posters/poster-mxkig5kv-e73528aa.webp",
-        "/ovo-posters/poster-mxkig7wf-013fe52b.jpg",
+        "/ovo-posters/poster-mxkig7wf-013fe52b.webp",
         "/ovo-posters/poster-mxkigav4-e98e0581.webp",
         "/ovo-posters/poster-mxkigev9-e6173538.webp",
         "/ovo-posters/poster-mxkigh8f-d4e2004d.webp"

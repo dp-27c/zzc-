@@ -1,9 +1,14 @@
 ---
 title: 简历
+search: false
 aside: false
 prev: false
 next: false
 lastUpdated: false
+head:
+  - - meta
+    - name: robots
+      content: noindex, nofollow
 ---
 
 <script setup>

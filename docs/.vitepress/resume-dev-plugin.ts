@@ -5,6 +5,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ViteDevServer } from 'vite'
 import {
+  atomicWriteUtf8,
+  createSerializedRunner,
+  enforceLocalDevApiGuard,
+  isLoopbackAddress
+} from './dev-api-guard'
+import {
   isValidResumeData,
   type PrivateAccessScope,
   type PrivateAccessTarget,
@@ -198,17 +204,45 @@ async function loadLocalVaultJson(): Promise<{ data: VaultData; error?: string }
   }
 }
 
-async function writeLocalVaultJson(vault: VaultData): Promise<VaultData> {
-  const sanitized = sanitizeAccountVaultData({
-    ...vault,
-    updatedAt: formatVaultTimestamp()
-  }) as VaultData
+const runVaultSerialized = createSerializedRunner()
 
-  await fs.mkdir(privateVaultDir, { recursive: true })
-  const tmpPath = `${privateVaultJsonPath}.${crypto.randomBytes(4).toString('hex')}.tmp`
-  await fs.writeFile(tmpPath, `${JSON.stringify(sanitized, null, 2)}\n`, 'utf8')
-  await fs.rename(tmpPath, privateVaultJsonPath)
-  return sanitized
+class LocalVaultConflictError extends Error {
+  currentVault: VaultData
+  constructor(currentVault: VaultData) {
+    super('本地密码箱数据已被其他标签页或外部修改，请先刷新最新数据后再保存。')
+    this.name = 'LocalVaultConflictError'
+    this.currentVault = currentVault
+  }
+}
+
+async function writeLocalVaultJson(
+  vault: VaultData,
+  expectedRevision?: number
+): Promise<VaultData> {
+  return runVaultSerialized(async () => {
+    const existing = await loadLocalVaultJson()
+    if (existing.error) {
+      throw new Error(`本地密码箱读取异常（已禁止覆写以防清空旧数据）：${existing.error}`)
+    }
+
+    const currentRevision = existing.data.revision ?? 0
+    if (
+      typeof expectedRevision === 'number' &&
+      Number.isInteger(expectedRevision) &&
+      expectedRevision !== currentRevision
+    ) {
+      throw new LocalVaultConflictError(existing.data)
+    }
+
+    const sanitized = sanitizeAccountVaultData({
+      ...vault,
+      revision: currentRevision + 1,
+      updatedAt: formatVaultTimestamp()
+    }) as VaultData
+
+    await atomicWriteUtf8(privateVaultJsonPath, `${JSON.stringify(sanitized, null, 2)}\n`)
+    return sanitized
+  })
 }
 
 function sanitizePdfFilename(raw: string | undefined): string {
@@ -248,6 +282,8 @@ export function resumeDevPlugin(): Plugin {
         const pathname = reqUrl.split('?')[0]
         if (!pathname.includes('/__resume-api/')) return next()
 
+        if (!enforceLocalDevApiGuard(req, res)) return
+
         if (pathname.endsWith('/__resume-api/health') && req.method === 'GET') {
           const [hasData, hasPdf, hasVaultData, passcodeInfo] = await Promise.all([
             fileExists(privateResumeJsonPath),
@@ -280,7 +316,7 @@ export function resumeDevPlugin(): Plugin {
               devScope?: unknown
             }>(req)
             const target = parseTarget(body.target)
-            const isDevBypass = body.devBypass === true
+            const isDevBypass = body.devBypass === true && isLoopbackAddress(req.socket?.remoteAddress)
 
             let scope: PrivateAccessScope | null = null
 
@@ -344,7 +380,7 @@ export function resumeDevPlugin(): Plugin {
               scope,
               permissions,
               vaultReady: scope === 'owner',
-              vaultWritable: scope === 'owner',
+              vaultWritable: scope === 'owner' && !vaultError,
               ...(ownerToken ? { ownerToken } : {}),
               ...(vaultData ? { vault: vaultData } : {}),
               ...(vaultError ? { vaultError } : {}),
@@ -375,7 +411,7 @@ export function resumeDevPlugin(): Plugin {
           sendJson(res, 200, {
             ok: true,
             vault: loadedVault.data,
-            writable: true,
+            writable: !loadedVault.error,
             ...(loadedVault.error ? { warning: loadedVault.error } : {})
           })
           return
@@ -390,16 +426,30 @@ export function resumeDevPlugin(): Plugin {
           }
 
           try {
-            const body = await readJsonBody<{ vault?: unknown; items?: unknown }>(req, 512 * 1024)
+            const body = await readJsonBody<{
+              vault?: unknown
+              items?: unknown
+              expectedRevision?: unknown
+            }>(req, 512 * 1024)
             const rawVault =
               body.vault && typeof body.vault === 'object' ? body.vault : { items: body.items }
-            const saved = await writeLocalVaultJson(rawVault as VaultData)
+            const expectedRevision =
+              typeof body.expectedRevision === 'number' ? body.expectedRevision : undefined
+            const saved = await writeLocalVaultJson(rawVault as VaultData, expectedRevision)
             sendJson(res, 200, {
               ok: true,
               vault: saved,
               writable: true
             })
           } catch (err) {
+            if (err instanceof LocalVaultConflictError) {
+              sendJson(res, 409, {
+                error: err.message,
+                code: 'VAULT_CONFLICT',
+                vault: err.currentVault
+              })
+              return
+            }
             const message = err instanceof Error ? err.message : '保存本地密码箱数据失败。'
             sendJson(res, 400, { error: message })
           }

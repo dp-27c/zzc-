@@ -3,7 +3,9 @@ import DefaultTheme, { type DefaultTheme as ThemeConfig } from 'vitepress/theme'
 import { computed, h, onMounted, ref } from 'vue'
 import ProblemAsideControls from '../components/ProblemAsideControls.vue'
 import ProblemSolutionPanel from '../components/ProblemSolutionPanel.vue'
+import { tokenizeZh } from '../search-tokenizer'
 import SidebarLinks from './SidebarLinks.vue'
+import 'katex/dist/katex.min.css'
 import './style.css'
 
 const problemListPaths = new Set([
@@ -35,6 +37,17 @@ function withPageHeadings(items: SidebarItem[], path: string, headings: Heading[
 
 export default {
   extends: DefaultTheme,
+  enhanceApp({ siteData }) {
+    // VitePress JSON-serializes themeConfig to the client, dropping function values.
+    // Re-attach the shared Intl.Segmenter tokenizer so client queries match build-time tokens.
+    const search = siteData.value.themeConfig?.search
+    if (search && search.provider === 'local') {
+      search.options ??= {}
+      search.options.miniSearch ??= {}
+      search.options.miniSearch.options ??= {}
+      search.options.miniSearch.options.tokenize = tokenizeZh
+    }
+  },
   Layout: {
     setup() {
       const { page, theme, hash } = useData()

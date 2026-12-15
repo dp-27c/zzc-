@@ -74,7 +74,23 @@ const ALLOWED_ORIGINS = new Set(
 const TRUST_PROXY = process.env.TRUST_PROXY === 'true'
 const RATE_LIMIT_MAX = Math.max(3, Number(process.env.RATE_LIMIT_MAX || 10))
 const RATE_LIMIT_WINDOW_MS = Math.max(60_000, Number(process.env.RATE_LIMIT_WINDOW_MS || 15 * 60_000))
+const RATE_LIMIT_MAX_ENTRIES = 500
 const TOKEN_TTL_SEC = Math.max(60, Math.min(3600, Number(process.env.PDF_TOKEN_TTL_SEC || 1800)))
+
+class PayloadTooLargeError extends Error {
+  constructor(message = '请求体过大。') {
+    super(message)
+    this.name = 'PayloadTooLargeError'
+  }
+}
+
+class VaultConflictError extends Error {
+  constructor(currentVault) {
+    super('密码箱数据已在其他标签页或设备上更新，请刷新最新数据后再保存。')
+    this.name = 'VaultConflictError'
+    this.currentVault = currentVault
+  }
+}
 
 if (!VAULT_SECRET && !ACCOUNTS_VAULT_SECRET) {
   console.error('缺少必需环境变量 RESUME_VAULT_SECRET（或 ACCOUNTS_VAULT_SECRET）。')
@@ -97,9 +113,14 @@ const failedAttempts = new Map()
 
 function getClientIp(req) {
   if (TRUST_PROXY) {
+    const cfIp = req.headers['cf-connecting-ip']
+    if (typeof cfIp === 'string' && cfIp.trim()) return cfIp.trim()
+    const realIp = req.headers['x-real-ip']
+    if (typeof realIp === 'string' && realIp.trim()) return realIp.trim()
     const xff = req.headers['x-forwarded-for']
     if (typeof xff === 'string' && xff.trim()) {
-      return xff.split(',')[0].trim()
+      const parts = xff.split(',').map(s => s.trim()).filter(Boolean)
+      if (parts.length > 0) return parts[parts.length - 1]
     }
   }
   return req.socket.remoteAddress || 'unknown'
@@ -122,8 +143,24 @@ function checkRateLimit(ip) {
   return { limited: false, retryAfterSec: 0 }
 }
 
+function pruneFailedAttempts(now) {
+  if (failedAttempts.size <= RATE_LIMIT_MAX_ENTRIES) return
+  const cutoff = now - RATE_LIMIT_WINDOW_MS
+  for (const [key, list] of failedAttempts.entries()) {
+    const active = list.filter(ts => ts > cutoff)
+    if (active.length === 0) failedAttempts.delete(key)
+    else failedAttempts.set(key, active)
+  }
+  while (failedAttempts.size > RATE_LIMIT_MAX_ENTRIES) {
+    const oldestKey = failedAttempts.keys().next().value
+    if (oldestKey === undefined) break
+    failedAttempts.delete(oldestKey)
+  }
+}
+
 function recordFailure(ip) {
   const now = Date.now()
+  pruneFailedAttempts(now)
   const cutoff = now - RATE_LIMIT_WINDOW_MS
   const list = (failedAttempts.get(ip) || []).filter(ts => ts > cutoff)
   list.push(now)
@@ -137,6 +174,7 @@ function clearFailures(ip) {
 // Auto-reloading decrypted vault caches keyed by file mtimeMs & size
 let cachedResumeVault = null
 let cachedAccountVault = null
+let accountVaultWriteChain = Promise.resolve()
 
 async function getUnpackedResumeVault() {
   const stat = await fs.stat(VAULT_PATH)
@@ -156,8 +194,11 @@ async function getUnpackedAccountVault() {
   let stat
   try {
     stat = await fs.stat(ACCOUNTS_VAULT_PATH)
-  } catch {
-    return { version: 1, updatedAt: '', items: [] }
+  } catch (err) {
+    if (err && typeof err === 'object' && err.code === 'ENOENT') {
+      return { version: 1, revision: 0, updatedAt: '', items: [] }
+    }
+    throw err
   }
 
   if (cachedAccountVault && cachedAccountVault.mtimeMs === stat.mtimeMs && cachedAccountVault.size === stat.size) {
@@ -174,22 +215,41 @@ async function getUnpackedAccountVault() {
   return sanitized
 }
 
-async function saveEncryptedAccountVault(rawVault) {
-  const sanitized = sanitizeAccountVaultData(rawVault)
-  const encryptedBytes = await packPasswordVault({
-    vault: sanitized,
-    secret: ACCOUNTS_VAULT_SECRET,
-    iterations: WORKER_SAFE_PBKDF2_ITERATIONS
-  })
+function saveEncryptedAccountVault(rawVault, expectedRevision = undefined) {
+  const run = async () => {
+    const currentVault = await getUnpackedAccountVault()
+    const currentRevision = currentVault.revision ?? 0
+    if (
+      typeof expectedRevision === 'number' &&
+      Number.isInteger(expectedRevision) &&
+      expectedRevision !== currentRevision
+    ) {
+      throw new VaultConflictError(currentVault)
+    }
 
-  await fs.mkdir(path.dirname(ACCOUNTS_VAULT_PATH), { recursive: true })
-  const tmpPath = `${ACCOUNTS_VAULT_PATH}.${crypto.randomBytes(4).toString('hex')}.tmp`
-  await fs.writeFile(tmpPath, encryptedBytes)
-  await fs.rename(tmpPath, ACCOUNTS_VAULT_PATH)
+    const sanitized = sanitizeAccountVaultData({
+      ...(rawVault && typeof rawVault === 'object' ? rawVault : {}),
+      revision: currentRevision + 1
+    })
+    const encryptedBytes = await packPasswordVault({
+      vault: sanitized,
+      secret: ACCOUNTS_VAULT_SECRET,
+      iterations: WORKER_SAFE_PBKDF2_ITERATIONS
+    })
 
-  const stat = await fs.stat(ACCOUNTS_VAULT_PATH)
-  cachedAccountVault = { mtimeMs: stat.mtimeMs, size: stat.size, data: sanitized }
-  return sanitized
+    await fs.mkdir(path.dirname(ACCOUNTS_VAULT_PATH), { recursive: true })
+    const tmpPath = `${ACCOUNTS_VAULT_PATH}.${crypto.randomBytes(4).toString('hex')}.tmp`
+    await fs.writeFile(tmpPath, encryptedBytes)
+    await fs.rename(tmpPath, ACCOUNTS_VAULT_PATH)
+
+    const stat = await fs.stat(ACCOUNTS_VAULT_PATH)
+    cachedAccountVault = { mtimeMs: stat.mtimeMs, size: stat.size, data: sanitized }
+    return sanitized
+  }
+
+  const next = accountVaultWriteChain.then(run, run)
+  accountVaultWriteChain = next.catch(() => {})
+  return next
 }
 
 function applySecurityAndCorsHeaders(req, res) {
@@ -225,7 +285,7 @@ async function readJsonBody(req, maxBytes = 16 * 1024) {
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
     total += buf.length
-    if (total > maxBytes) throw new Error('请求体过大。')
+    if (total > maxBytes) throw new PayloadTooLargeError('请求体过大。')
     chunks.push(buf)
   }
   const text = Buffer.concat(chunks).toString('utf8').trim()
@@ -249,6 +309,17 @@ function extractBearerToken(req) {
 }
 
 const server = http.createServer(async (req, res) => {
+  try {
+    await handleNodeRequest(req, res)
+  } catch (err) {
+    console.error('Unhandled request error:', err)
+    if (!res.headersSent) {
+      sendJson(res, 500, { error: '服务端处理请求时发生内部错误。' })
+    }
+  }
+})
+
+async function handleNodeRequest(req, res) {
   const { originAllowed } = applySecurityAndCorsHeaders(req, res)
 
   if (req.method === 'OPTIONS') {
@@ -307,8 +378,12 @@ const server = http.createServer(async (req, res) => {
 
     let body
     try {
-      body = await readJsonBody(req)
-    } catch {
+      body = await readJsonBody(req, 8 * 1024)
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        sendJson(res, 413, { error: err.message })
+        return
+      }
       sendJson(res, 400, { error: '无效的 JSON 请求体。' })
       return
     }
@@ -328,8 +403,6 @@ const server = http.createServer(async (req, res) => {
       return
     }
 
-    clearFailures(ip)
-
     if (target === 'vault' && scope !== 'owner') {
       sendJson(res, 403, {
         error: '当前输入的是简历访客密钥，无权访问密码箱，请输入私人空间主密钥。',
@@ -339,8 +412,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
 
+    clearFailures(ip)
+
     const permissions = scope === 'owner' ? ['space', 'vault', 'resume'] : ['resume']
-    const vaultWritable = scope === 'owner' && ACCOUNTS_VAULT_SECRET.length >= 8
+    let vaultWritable = scope === 'owner' && ACCOUNTS_VAULT_SECRET.length >= 8
 
     let ownerToken
     let accountVault
@@ -352,8 +427,9 @@ const server = http.createServer(async (req, res) => {
         accountVault = await getUnpackedAccountVault()
       } catch (err) {
         console.error('解包 accounts.vault 失败：', err)
-        accountVault = { version: 1, updatedAt: '', items: [] }
-        vaultError = '服务端读取密码箱加密包失败，请检查 ACCOUNTS_VAULT_SECRET 配置。'
+        accountVault = { version: 1, revision: 0, updatedAt: '', items: [] }
+        vaultWritable = false
+        vaultError = '服务端读取密码箱加密包失败（已自动禁止写入以防覆盖旧数据），请检查 ACCOUNTS_VAULT_SECRET 配置。'
       }
     }
 
@@ -435,6 +511,10 @@ const server = http.createServer(async (req, res) => {
     try {
       body = await readJsonBody(req, 512 * 1024)
     } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        sendJson(res, 413, { error: err.message })
+        return
+      }
       const message = err instanceof Error ? err.message : '无效的 JSON 请求体。'
       sendJson(res, 400, { error: message })
       return
@@ -443,9 +523,19 @@ const server = http.createServer(async (req, res) => {
     try {
       const rawVault =
         body?.vault && typeof body.vault === 'object' ? body.vault : { items: body?.items }
-      const saved = await saveEncryptedAccountVault(rawVault)
+      const expectedRevision =
+        typeof body?.expectedRevision === 'number' ? body.expectedRevision : undefined
+      const saved = await saveEncryptedAccountVault(rawVault, expectedRevision)
       sendJson(res, 200, { ok: true, vault: saved, writable: true })
     } catch (err) {
+      if (err instanceof VaultConflictError) {
+        sendJson(res, 409, {
+          error: err.message,
+          code: 'VAULT_CONFLICT',
+          vault: err.currentVault
+        })
+        return
+      }
       console.error('加密保存密码箱失败：', err)
       sendJson(res, 500, { error: '加密并保存密码箱失败。' })
     }
@@ -484,7 +574,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   sendJson(res, 404, { error: 'Not Found' })
-})
+}
 
 server.listen(PORT, HOST, () => {
   console.log(`Private space & resume auth server listening on http://${HOST}:${PORT}`)

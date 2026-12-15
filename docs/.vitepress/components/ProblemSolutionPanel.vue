@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useData, withBase } from 'vitepress'
 import { isPlatform, type Platform } from '../problem-platforms'
+import { hideUnsolvedTags, initProblemViewPrefs } from '../problems-store'
 
 interface StoredSolutionEntry {
   idea?: string
@@ -10,6 +11,7 @@ interface StoredSolutionEntry {
 }
 
 const STORAGE_KEY = 'zzc_problem_solutions_v1'
+const COMPLETED_STORAGE_KEY = 'zzc_problem_completed_v1'
 const languageOptions = [
   { value: 'cpp', label: 'C++' },
   { value: 'python', label: 'Python' },
@@ -23,6 +25,8 @@ const { page } = useData()
 
 const localFsMode = ref(import.meta.env.DEV)
 const browserOverrides = ref<Record<string, StoredSolutionEntry>>({})
+const browserCompletedOverrides = ref<Record<string, boolean>>({})
+const spoilerRevealed = ref(false)
 
 // Current problem identity from frontmatter
 const problemPlatform = computed<Platform | null>(() => {
@@ -40,6 +44,18 @@ const problemKey = computed<string>(() => {
   if (!problemPlatform.value || !problemId.value) return ''
   return `${problemPlatform.value}/${problemId.value.normalize('NFKC').toLowerCase()}`
 })
+
+const isProblemCompleted = computed<boolean>(() => {
+  const key = problemKey.value
+  if (!localFsMode.value && key && Object.hasOwn(browserCompletedOverrides.value, key)) {
+    return Boolean(browserCompletedOverrides.value[key])
+  }
+  return page.value.frontmatter?.completed === true
+})
+
+const shouldMaskSpoiler = computed<boolean>(
+  () => hideUnsolvedTags.value && !isProblemCompleted.value && !spoilerRevealed.value
+)
 
 // Reactive persisted values (local overrides take precedence immediately after save)
 const sessionSaved = ref<Record<string, StoredSolutionEntry>>({})
@@ -142,19 +158,35 @@ function persistBrowserOverrides() {
 }
 
 onMounted(async () => {
-  try {
-    const res = await fetch(apiUrl('health'), { cache: 'no-store' })
-    if (res.ok) {
-      const data = (await res.json()) as { ok?: boolean; mode?: string }
-      localFsMode.value = data.ok === true && data.mode === 'local-fs'
-    } else {
+  initProblemViewPrefs()
+  if (import.meta.env.DEV) {
+    try {
+      const res = await fetch(apiUrl('health'), { cache: 'no-store' })
+      if (res.ok) {
+        const data = (await res.json()) as { ok?: boolean; mode?: string }
+        localFsMode.value = data.ok === true && data.mode === 'local-fs'
+      } else {
+        localFsMode.value = false
+      }
+    } catch {
       localFsMode.value = false
     }
-  } catch {
+  } else {
     localFsMode.value = false
   }
   if (!localFsMode.value) {
     loadBrowserOverrides()
+    try {
+      const rawCompleted = window.localStorage.getItem(COMPLETED_STORAGE_KEY)
+      if (rawCompleted) {
+        const parsed = JSON.parse(rawCompleted)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          browserCompletedOverrides.value = parsed
+        }
+      }
+    } catch {
+      browserCompletedOverrides.value = {}
+    }
   }
 })
 
@@ -170,6 +202,7 @@ watch(problemKey, () => {
   codeSavedNotice.value = false
   codeError.value = ''
   copiedCode.value = false
+  spoilerRevealed.value = false
 })
 
 async function startEditIdea() {
@@ -417,6 +450,16 @@ async function copyCode() {
           />
           <p v-if="ideaError" class="field-error" role="alert">{{ ideaError }}</p>
         </template>
+        <div v-else-if="idea && shouldMaskSpoiler" class="spoiler-curtain">
+          <p class="spoiler-text">防剧透保护：本题尚未标记完成，解题思路已隐藏。</p>
+          <button
+            type="button"
+            class="action-btn action-btn-secondary"
+            @click="spoilerRevealed = true"
+          >
+            临时展开思路与代码
+          </button>
+        </div>
         <div v-else-if="idea" class="idea-content">{{ idea }}</div>
         <p v-else class="empty-hint">
           还没有记录解题思路，点击右上角「编写思路」开始记录关键观察、状态转移或复杂度分析。
@@ -463,7 +506,7 @@ async function copyCode() {
           </template>
           <template v-else>
             <button
-              v-if="code"
+              v-if="code && !shouldMaskSpoiler"
               type="button"
               class="action-btn action-btn-secondary"
               @click="copyCode"
@@ -499,6 +542,16 @@ async function copyCode() {
           />
           <p v-if="codeError" class="field-error" role="alert">{{ codeError }}</p>
         </template>
+        <div v-else-if="code && shouldMaskSpoiler" class="spoiler-curtain">
+          <p class="spoiler-text">防剧透保护：本题尚未标记完成，通过代码已隐藏。</p>
+          <button
+            type="button"
+            class="action-btn action-btn-secondary"
+            @click="spoilerRevealed = true"
+          >
+            临时展开思路与代码
+          </button>
+        </div>
         <div v-else-if="code" class="code-viewer">
           <div class="code-gutter" aria-hidden="true">
             <span v-for="n in codeLineCount" :key="n">{{ n }}</span>
@@ -519,6 +572,25 @@ async function copyCode() {
   flex-direction: column;
   gap: 20px;
   margin: 28px 0 32px;
+}
+
+.spoiler-curtain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px dashed var(--vp-c-brand-1);
+  border-radius: 8px;
+  background: var(--vp-c-brand-soft);
+}
+
+.spoiler-text {
+  margin: 0 !important;
+  color: var(--vp-c-text-1);
+  font-size: 13.5px;
+  font-weight: 500;
 }
 
 .solution-card {

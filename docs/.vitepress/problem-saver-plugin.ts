@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ViteDevServer } from 'vite'
+import { enforceLocalDevApiGuard } from './dev-api-guard'
 import { isPlatform, type Platform } from './problem-platforms'
 import {
   buildProblemFrontmatterLines,
@@ -739,7 +740,10 @@ async function saveProblemToDisk(body: SaveRequestBody) {
           ? markdownInput.note.trim()
           : existing?.frontmatter.note || undefined,
       completed: existing?.frontmatter.completed === 'true',
-      solutionStatus: existing?.frontmatter.solution_status === 'written' ? 'written' : 'collected',
+      solutionStatus:
+        existing?.frontmatter.solution_status === 'written'
+          ? 'written'
+          : markdownInput.solutionStatus,
       sample: existing?.frontmatter.sample === 'true'
     }
   }
@@ -1004,6 +1008,9 @@ export function problemSaverPlugin(): Plugin {
       server.middlewares.use(async (req, res, next) => {
         const rawUrl = req.url || ''
         const pathname = rawUrl.split('?')[0]
+        if (!pathname.includes('/__problem-api/')) return next()
+
+        if (!enforceLocalDevApiGuard(req, res)) return
 
         if (pathname.endsWith('/__problem-api/health') && req.method === 'GET') {
           sendJson(res, 200, { ok: true, mode: 'local-fs' })

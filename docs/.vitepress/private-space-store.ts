@@ -346,8 +346,10 @@ async function persistVaultItems(nextItems: VaultAccountItem[]): Promise<VaultMu
   vaultError.value = ''
 
   try {
+    const expectedRevision = vaultData.value.revision ?? 0
     const nextVault: VaultData = {
       version: 1,
+      revision: expectedRevision,
       updatedAt: formatVaultTimestamp(),
       items: nextItems
     }
@@ -360,10 +362,18 @@ async function persistVaultItems(nextItems: VaultAccountItem[]): Promise<VaultMu
         Accept: 'application/json'
       },
       cache: 'no-store',
-      body: JSON.stringify({ vault: nextVault })
+      body: JSON.stringify({ vault: nextVault, expectedRevision })
     })
 
     if (!res.ok) {
+      if (res.status === 409) {
+        const conflictMsg = await parseErrorResponse(
+          res,
+          '密码箱数据已在其他标签页或设备上更新，请先点击刷新同步最新数据后再保存。'
+        )
+        vaultError.value = conflictMsg
+        return { ok: false, error: conflictMsg }
+      }
       const msg = await parseErrorResponse(
         res,
         res.status === 401
